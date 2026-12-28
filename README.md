@@ -6,7 +6,7 @@ A few changes I use with [Novae](https://github.com/novae-dots/shell) on Hyprlan
 
 ## Screenshots
 
-<img src="media/novae.gif" alt="Slow-motion preview of the window close effect" width="460">
+<img src="media/window-close.gif" alt="Slow-motion preview of the window close effect" width="460">
 
 The close animation runs for 580 ms. The preview is slowed down.
 
@@ -46,7 +46,7 @@ Install the matching Novae dotfiles, CLI and shell dependencies first. You also 
 Run these commands as your normal user. The three upstream revisions are pinned in [prepare.sh](prepare.sh). The script builds the plugin, Qt timing helper and optional supervisor. It leaves your live profile untouched.
 
 ```bash
-git clone https://github.com/morbiks231-create/novae-tweaks.git
+# Clone this repository using the Code button above, then enter the folder.
 cd novae-tweaks
 stage="$HOME/novae-build-$(date +%Y%m%d-%H%M%S)"
 ./prepare.sh "$stage"
