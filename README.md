@@ -1,14 +1,14 @@
-# Novae Tweaks
+# Novae tweaks
 
-**A personal Hyprland desktop built on [Novae](https://github.com/novae-dots/shell).** Close a window and its pixels stretch into threads of colour. The last strands pick up the wallpaper accent before the next tile moves in.
+A few changes I use with [Novae](https://github.com/novae-dots/shell) on Hyprland. I keep them here so I can reapply them after updates or a reinstall. Some settings are specific to my two monitors and NVIDIA card.
 
-![Novae Tweaks lettering dissolving through the GlitchClose fragment shader](media/novae.gif)
+[Install](#install) · [Automatic recovery](#automatic-recovery) · [Troubleshooting](#troubleshooting) · [Rollback](#rollback)
 
-*The actual fragment shader, rendered in slow motion. On the desktop the effect takes 580 ms.*
+## Screenshots
 
-[Install](#install) · [Automatic recovery](#automatic-recovery) · [Hardware notes](#hardware-notes) · [Troubleshooting](#troubleshooting) · [Rollback](#rollback)
+<img src="media/novae.gif" alt="Slow-motion preview of the window close effect" width="460">
 
-## On the desktop
+The close animation runs for 580 ms. The preview is slowed down.
 
 | Now playing | Keyboard layout |
 | :--- | :--- |
