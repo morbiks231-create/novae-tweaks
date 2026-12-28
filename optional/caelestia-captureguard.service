@@ -1,0 +1,12 @@
+[Unit]
+Description=CaptureGuard - swap wallpaper to Misa while screen is captured
+Wants=caelestia-shell.service
+
+[Service]
+EnvironmentFile=%h/.config/caelestia/captureguard.env
+ExecStart=%h/.local/bin/captureguard.py
+Restart=always
+RestartSec=2
+
+[Install]
+WantedBy=default.target

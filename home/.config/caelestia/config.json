@@ -1,0 +1,24 @@
+{
+    "theme": {
+        "postHook": "bash \"${XDG_CONFIG_HOME:-$HOME/.config}/caelestia/theme-hooks.sh\""
+    },
+    "toggles": {
+        "sysmon": {
+            "btop": {
+                "enable": false
+            },
+            "resources": {
+                "enable": true,
+                "match": [
+                    {
+                        "class": "org.gnome.Resources"
+                    }
+                ],
+                "command": [
+                    "resources"
+                ],
+                "move": true
+            }
+        }
+    }
+}

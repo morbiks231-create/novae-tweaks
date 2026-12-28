@@ -1,0 +1,18 @@
+[Unit]
+Description=Caelestia shell (auto-restarting)
+PartOf=graphical-session.target
+After=graphical-session-pre.target
+StartLimitIntervalSec=0
+
+[Service]
+Type=simple
+ExecStart=%h/.local/bin/caelestia-shell-run
+Restart=always
+RestartSec=1
+RestartSteps=5
+RestartMaxDelaySec=8s
+KillMode=control-group
+Slice=app.slice
+
+[Install]
+WantedBy=hyprland-session.target

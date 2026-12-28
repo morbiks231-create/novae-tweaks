@@ -1,0 +1,6 @@
+/build/
+/stage/
+/backup*/
+*.so
+*.env
+__pycache__/

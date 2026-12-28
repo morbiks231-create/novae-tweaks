@@ -1,0 +1,19 @@
+#!/usr/bin/env bash
+set -eu
+so="$HOME/.local/src/3LA-Plugins/3LA-GlitchClose/3LA-GlitchClose.so"
+[[ -r "$so" ]] || exit 0
+[[ $(hyprctl -j version | jq -r .commit) == 11cbc6c577b84ffb1edf4df3fc5b6128c3ae6947 ]] || {
+    echo "GlitchClose: check compatibility and rebuild for this Hyprland version" >&2
+    exit 1
+}
+# A reload during the DP-1 power cycle would cancel its Lua timers.
+pid=$(hyprctl -j instances | jq -er --arg sig "$HYPRLAND_INSTANCE_SIGNATURE" '.[] | select(.instance==$sig) | .pid')
+for ((i=0; i<80; ++i)); do
+    [[ -e "$XDG_RUNTIME_DIR/caelestia-dp1-ready-$pid" ]] && break
+    sleep .1
+done
+if ! hyprctl plugin list | grep -q 'Plugin 3LA-GlitchClose '; then
+    hyprctl plugin load "$so"
+    hyprctl plugin list | grep -q 'Plugin 3LA-GlitchClose '
+    hyprctl reload
+fi

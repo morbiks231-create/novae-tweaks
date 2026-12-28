@@ -1,0 +1,66 @@
+--- a/modules/bar/HBar.qml
++++ b/modules/bar/HBar.qml
+@@ -24,6 +24,9 @@
+     required property bool middleHidden
+     readonly property int hPadding: Tokens.padding.large
+     // The notch shows the time and date on an empty workspace, so the bar's clock steps aside
++    // Keep the title's layout slot while the transient player occupies it.
++    readonly property var barNotch: ShellState.componentsFor(screen)?.panels?.notch
++    readonly property bool titleCovered: !!barNotch && barNotch.visible && barNotch.inBarProg > 0.5
+     readonly property bool clockHidden: ShellState.componentsFor(screen)?.panels?.notch?.showsClock ?? false
+     // NOTE(fork): the notch shows the countdown instead, when it is up to show it
+     readonly property bool timerHidden: ShellState.componentsFor(screen)?.panels?.notch?.showsTimer ?? false
+@@ -132,7 +135,7 @@
+             } else {
+                 popouts.hasCurrent = false;
+             }
+-        } else if (id === "activeWindow" && Config.bar.popouts.activeWindow && Config.bar.activeWindow.showOnHover) {
++        } else if (id === "activeWindow" && !root.titleCovered && Config.bar.popouts.activeWindow && Config.bar.activeWindow.showOnHover) {
+             popouts.currentName = id.toLowerCase();
+             popouts.currentCenter = Qt.binding(() => root.centerOf(ch.item as Item));
+             popouts.hasCurrent = true;
+@@ -221,6 +224,7 @@
+ 
+                     HActiveWindow {
+                         objectName: "taskbarActiveWindow"
++                        visible: !root.titleCovered
+                         bar: root
+                         monitor: Brightness.getMonitorForScreen(root.screen)
+                     }
+--- a/modules/utilities/toasts/ToastItem.qml
++++ b/modules/utilities/toasts/ToastItem.qml
+@@ -12,6 +12,7 @@
+     id: root
+ 
+     required property Toast modelData
++    readonly property bool layoutNotice: modelData.icon === "keyboard"
+ 
+     anchors.left: parent.left
+     anchors.right: parent.right
+@@ -25,7 +26,7 @@
+             return Colours.palette.secondary;
+         if (root.modelData.type === Toast.Error)
+             return Colours.palette.errorContainer;
+-        return Colours.palette.surface;
++        return root.layoutNotice ? Qt.alpha(Colours.tPalette.surface, Math.pow(Colours.tPalette.surface.a, 2)) : Colours.palette.surface;
+     }
+ 
+     border.width: 1
+@@ -43,7 +44,7 @@
+     Elevation {
+         anchors.fill: parent
+         radius: parent.radius
+-        opacity: parent.opacity
++        opacity: root.layoutNotice && root.color.a < 1 ? 0 : parent.opacity
+         z: -1
+         level: 3
+     }
+@@ -66,7 +67,7 @@
+                     return Colours.palette.secondaryContainer;
+                 if (root.modelData.type === Toast.Error)
+                     return Colours.palette.error;
+-                return Colours.palette.surfaceContainerHigh;
++                return root.layoutNotice ? Colours.tPalette.surfaceContainerHigh : Colours.palette.surfaceContainerHigh;
+             }
+ 
+             implicitWidth: implicitHeight

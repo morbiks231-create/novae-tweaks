@@ -1,0 +1,115 @@
+#!/bin/bash
+# Run the Caelestia shell under systemd supervision.
+#
+# Refreshes the Hyprland/Wayland environment on every start so a restart after
+# Hyprland recreates its sockets still attaches to the current session. If an
+# older shell was started outside systemd, wait for it instead of exiting in a
+# -n no-duplicate loop so its exit hands over cleanly to this service.
+set -u
+
+export PATH="/usr/local/bin:/usr/bin:/bin"
+export XDG_RUNTIME_DIR="${XDG_RUNTIME_DIR:-/run/user/$(id -u)}"
+
+find_shell_pid() {
+    local d pid exe arg i
+    for d in /proc/[0-9]*; do
+        pid=${d##*/}
+        [ "$pid" = "$$" ] && continue
+        exe=$(readlink -f "$d/exe" 2>/dev/null) || continue
+        case "$exe" in
+            /usr/bin/qs|/usr/bin/quickshell) ;;
+            *) continue ;;
+        esac
+
+        local args=()
+        mapfile -d '' -t args < "$d/cmdline" 2>/dev/null || continue
+
+        local has_config=0 has_subcmd=0
+        for ((i = 0; i < ${#args[@]}; i++)); do
+            arg=${args[$i]}
+            case "$arg" in
+                -c|--config)
+                    [ "${args[$((i + 1))]:-}" = "caelestia" ] && has_config=1
+                    ;;
+                --config=caelestia)
+                    has_config=1
+                    ;;
+                ipc|log|kill|list|msg)
+                    has_subcmd=1
+                    ;;
+            esac
+        done
+
+        if [ "$has_config" = 1 ] && [ "$has_subcmd" = 0 ]; then
+            printf '%s\n' "$pid"
+            return 0
+        fi
+    done
+    return 1
+}
+
+while :; do
+    existing=$(find_shell_pid || true)
+    if [ -n "$existing" ]; then
+        sleep 1
+        continue
+    fi
+
+    info=$(/usr/bin/hyprctl instances -j 2>/dev/null) || info=""
+    sig=$(printf '%s' "$info" | jq -r '.[0].instance // empty' 2>/dev/null)
+    wl=$(printf '%s' "$info" | jq -r '.[0].wl_socket // empty' 2>/dev/null)
+    hpid=$(printf '%s' "$info" | jq -r '.[0].pid // empty' 2>/dev/null)
+
+    if [ -n "$sig" ] && [ -n "$wl" ] && [ -n "$hpid" ] \
+        && [ -S "$XDG_RUNTIME_DIR/hypr/$sig/.socket.sock" ] \
+        && kill -0 "$hpid" 2>/dev/null \
+        && HYPRLAND_INSTANCE_SIGNATURE="$sig" /usr/bin/hyprctl monitors -j 2>/dev/null \
+            | jq -e 'type == "array" and length > 0' >/dev/null 2>&1; then
+        export HYPRLAND_INSTANCE_SIGNATURE="$sig"
+        export WAYLAND_DISPLAY="$wl"
+        export XDG_CURRENT_DESKTOP="Hyprland"
+        export XDG_SESSION_TYPE="wayland"
+        export DBUS_SESSION_BUS_ADDRESS="${DBUS_SESSION_BUS_ADDRESS:-unix:path=$XDG_RUNTIME_DIR/bus}"
+
+        # Same DP-1 readiness checks as ~/.local/bin/qs, but execute the binary
+        # directly so LD_PRELOAD is guaranteed to reach the actual qs process.
+        log="$XDG_RUNTIME_DIR/hypr/$sig/hyprland.log"
+        marker="$XDG_RUNTIME_DIR/caelestia-dp1-ready-$hpid"
+        i=0
+        while [ "$i" -lt 80 ] && [ ! -e "$marker" ]; do
+            sleep 0.1
+            i=$((i + 1))
+        done
+        i=0
+        while [ "$i" -lt 30 ]; do
+            if HYPRLAND_INSTANCE_SIGNATURE="$sig" /usr/bin/hyprctl monitors -j 2>/dev/null \
+                | jq -e 'any(.[]; .name == "DP-1" and .refreshRate >= 120) or (map(.name) | index("DP-1") | not)' >/dev/null 2>&1; then
+                break
+            fi
+            sleep 0.1
+            i=$((i + 1))
+        done
+        last=-1
+        quiet=0
+        i=0
+        while [ "$i" -lt 30 ]; do
+            size=0
+            [ -f "$log" ] && size=$(wc -c < "$log" 2>/dev/null | tr -d ' ')
+            [ -n "$size" ] || size=0
+            if [ "$size" = "$last" ]; then
+                quiet=$((quiet + 1))
+            else
+                quiet=0
+                last=$size
+            fi
+            [ "$quiet" -ge 5 ] && break
+            sleep 0.1
+            i=$((i + 1))
+        done
+
+        preload="$HOME/.local/lib/caelestia-fps/libqsg_fix.so"
+        exec /usr/bin/env LD_PRELOAD="$preload" /usr/bin/quickshell -c caelestia -n
+    fi
+
+    sleep 1
+done

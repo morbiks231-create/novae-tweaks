@@ -1,0 +1,89 @@
+--- a/hypr/hyprland.lua
++++ b/hypr/hyprland.lua
+@@ -72,6 +72,7 @@
+ require("hyprland.group")
+ require("hyprland.execs")
+ require("hyprland.rules")
++require("hyprland.glitchclose")
+ require("hyprland.gestures")
+ require("hyprland.keybinds")
+ 
+--- a/hypr/hyprland/execs.lua
++++ b/hypr/hyprland/execs.lua
+@@ -2,6 +2,8 @@
+ local fn   = require("utils.functions")
+ 
+ hl.on("hyprland.start", function()
++    hl.exec_cmd([[ "$HOME/.local/bin/novae-melt-start" ]])
++
+     -- The systemd side of the session, which the desktop portals wait for. A no-op where it is already up
+     hl.exec_cmd("dbus-update-activation-environment --systemd WAYLAND_DISPLAY DISPLAY XDG_CURRENT_DESKTOP XDG_SESSION_TYPE HYPRLAND_INSTANCE_SIGNATURE; " ..
+         "systemctl --user daemon-reload; systemctl --user start hyprland-session.target")
+@@ -29,7 +31,7 @@
+     hl.exec_cmd("mpris-proxy")
+ 
+     -- Start shell
+-    hl.exec_cmd("caelestia shell start -d")
++    hl.exec_cmd("systemctl --user start caelestia-shell.service")
+ end)
+ 
+ -- Resizer listeners
+--- a/hypr/hyprland/keybinds.lua
++++ b/hypr/hyprland/keybinds.lua
+@@ -80,13 +80,13 @@
+ 
+ -- Restore lock
+ create_bind(vars.kbRestoreLock, function()
+-    hl.dispatch(hl.dsp.exec_cmd("caelestia shell start -d"))
++    hl.dispatch(hl.dsp.exec_cmd("systemctl --user start caelestia-shell.service"))
+     hl.dispatch(hl.dsp.global("caelestia:lock"))
+ end, locked)
+ 
+--- Kill/restart
+-create_bind("CTRL + SUPER + SHIFT + R", hl.dsp.exec_cmd("caelestia shell stop"), release)
+-create_bind("CTRL + SUPER + ALT + R", hl.dsp.exec_cmd("caelestia shell restart -d"), release)
++-- Kill/restart (handled by caelestia-shell.service, which brings the shell back)
++create_bind("CTRL + SUPER + SHIFT + R", hl.dsp.exec_cmd("systemctl --user restart caelestia-shell.service"), release)
++create_bind("CTRL + SUPER + ALT + R", hl.dsp.exec_cmd("systemctl --user restart caelestia-shell.service"), release)
+ 
+ for i = 1, 10 do
+     local key = i % 10 -- 10 maps to key 0
+@@ -156,7 +156,10 @@
+ create_bind(vars.kbWindowFullscreen, hl.dsp.window.fullscreen({ mode = "fullscreen" }))
+ create_bind(vars.kbWindowBorderedFullscreen, hl.dsp.window.fullscreen({ mode = "maximized" }))
+ create_bind(vars.kbToggleWindowFloating, hl.dsp.window.float())
+-create_bind(vars.kbCloseWindow, hl.dsp.window.close())
++create_bind(vars.kbCloseWindow, function()
++    if pcall(function() hl.plugin.glitchclose.close() end) then return end
++    hl.dispatch(hl.dsp.window.close())
++end)
+ 
+ -- Special workspace toggles
+ create_bind(vars.kbSpecialWs, fn.toggle("specialws"))
+--- /dev/null
++++ b/hypr/hyprland/glitchclose.lua
+@@ -0,0 +1,24 @@
++local scheme = require("scheme.current")
++-- 3LA-GlitchClose: melt-glitch close animation.
++-- pcall because at config-parse time the plugin may not be loaded yet (it loads
++-- at hyprland.start); the start hook reloads config after loading it.
++pcall(hl.config, {
++    plugin = {
++        ["3la_glitch_close"] = {
++            enabled = 1,
++            duration = 580,
++            fade = 0,
++            close_at = 1.0,
++            hold = 140,
++
++            strength = 1.0,
++            aberration = 0.0,
++            melt = 1.0,
++            tear = 0.0,
++
++            ["col.fringe1"] = "rgba(" .. scheme.primary .. "ff)",
++
++            text = "",
++        },
++    },
++})

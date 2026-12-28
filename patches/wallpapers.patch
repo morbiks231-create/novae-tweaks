@@ -1,0 +1,451 @@
+diff --git a/components/widgets/WallpaperImpl.qml b/components/widgets/WallpaperImpl.qml
+index f520192e..3b2006e6 100644
+--- a/components/widgets/WallpaperImpl.qml
++++ b/components/widgets/WallpaperImpl.qml
+@@ -96,6 +96,10 @@ Item {
+         id: live
+ 
+         anchors.fill: parent
++        fillMode: {
++            const mode = WallpaperFill.modeFor(root.source);
++            return mode === "stretch" ? VisualSource.Stretch : mode === "crop" ? VisualSource.PreserveAspectCrop : VisualSource.PreserveAspectFit;
++        }
+         playing: PersistentState.wallpaperPlaying && root.playing && !root.paused
+         playbackRate: PersistentState.wallpaperSpeed
+         unloadDelay: 10000
+diff --git a/daemons/WallpaperRotator.qml b/daemons/WallpaperRotator.qml
+index 012407c9..024e9364 100644
+--- a/daemons/WallpaperRotator.qml
++++ b/daemons/WallpaperRotator.qml
+@@ -1,8 +1,10 @@
+ import QtQuick
+ import Quickshell
++import Quickshell.Io
+ import Caelestia.Config
+ import Caelestia.Scheme
+ import qs.services
++import qs.utils
+ 
+ // NOTE(fork): switches to a random wallpaper when the shell starts and, while cycling is on, on a
+ // timer. Both are off by default and are set from Nexus -> Wallpaper & style -> Wallpapers. This is
+@@ -13,10 +15,12 @@ Scope {
+ 
+     // The pick at start-up waits for the wallpaper folder to have been read
+     property bool startPending
++    // While a screen capture runs, captureguard holds the Misa wallpaper up: rotation waits
++    property bool captureHold
+ 
+     function rotate(): void {
+         // The wallpaper is hidden, so a switch would recolour the shell with nothing to show for it
+-        if (!GlobalConfig.background.wallpaperEnabled)
++        if (!GlobalConfig.background.wallpaperEnabled || root.captureHold)
+             return;
+ 
+         // With per-screen wallpapers on, a rotation is for the screen in view, so the other screens
+@@ -52,11 +56,28 @@ Scope {
+     Timer {
+         // A zero interval would switch wallpapers as fast as they can load
+         interval: Math.max(1000, GlobalConfig.background.wallpaperCycleInterval)
+-        running: GlobalConfig.background.wallpaperCycle && GlobalConfig.background.wallpaperEnabled
++        running: GlobalConfig.background.wallpaperCycle && GlobalConfig.background.wallpaperEnabled && !root.captureHold
+         repeat: true
+ 
+         // A new interval counts from where it was set, instead of keeping the old deadline
+         onIntervalChanged: if (running) restart()
+         onTriggered: root.rotate()
+     }
++
++    FileView {
++        id: captureState
++
++        path: `${Paths.state}/captureguard.json`
++        watchChanges: true
++        printErrors: false
++        onFileChanged: reload()
++        onLoaded: {
++            try {
++                root.captureHold = (JSON.parse(text() || "{}").active || []).length > 0;
++            } catch (e) {
++                root.captureHold = false;
++            }
++        }
++        // No onLoadFailed reset: a transient read failure must not release the hold mid-capture
++    }
+ }
+diff --git a/modules/nexus/pages/WallpaperAndStyle.qml b/modules/nexus/pages/WallpaperAndStyle.qml
+index 4b93483b..493962e4 100644
+--- a/modules/nexus/pages/WallpaperAndStyle.qml
++++ b/modules/nexus/pages/WallpaperAndStyle.qml
+@@ -188,6 +188,66 @@ PageBase {
+             }
+         }
+ 
++        // NOTE(fork): how the current wallpaper is fitted to the screen, applied live and
++        // remembered per wallpaper (services/WallpaperFill.qml)
++        ConnectedRect {
++            Layout.topMargin: Tokens.spacing.extraSmall / 2 - parent.spacing
++            Layout.fillWidth: true
++            // SEARCH: fill fit stretch crop scale wallpaper mode per wallpaper
++            searchLabel: Tr.tr("Fill mode for this wallpaper")
++            implicitHeight: fillRow.implicitHeight + Tokens.padding.medium * 2
++
++            RowLayout {
++                id: fillRow
++
++                anchors.left: parent.left
++                anchors.right: parent.right
++                anchors.verticalCenter: parent.verticalCenter
++                anchors.leftMargin: Tokens.padding.largeIncreased
++                anchors.rightMargin: Tokens.padding.largeIncreased
++                spacing: Tokens.spacing.medium
++
++                ColumnLayout {
++                    Layout.fillWidth: true
++                    spacing: 0
++
++                    StyledText {
++                        Layout.fillWidth: true
++                        text: Tr.tr("Fill mode for this wallpaper")
++                        font: Tokens.font.body.small
++                        elide: Text.ElideRight
++                    }
++
++                    StyledText {
++                        Layout.fillWidth: true
++                        color: Colours.palette.outline
++                        font: Tokens.font.label.small
++                        elide: Text.ElideRight
++                        text: Tr.tr("Applies instantly; remembered for each wallpaper")
++                    }
++                }
++
++                SegmentedButtons {
++                    value: WallpaperFill.currentMode
++                    options: [
++                        {
++                            text: Tr.trCtx("Fill", "wallpaper fill mode"),
++                            value: "crop"
++                        },
++                        {
++                            text: Tr.trCtx("Fit", "wallpaper fill mode"),
++                            value: "fit"
++                        },
++                        {
++                            text: Tr.trCtx("Stretch", "wallpaper fill mode"),
++                            value: "stretch"
++                        }
++                    ]
++                    onPicked: v => WallpaperFill.setMode(Wallpapers.currentCommitted, v)
++                }
++            }
++        }
++
+         ToggleRow {
+             Layout.topMargin: Tokens.spacing.extraSmall / 2 - parent.spacing
+ 
+diff --git a/plugin/src/Caelestia/Multimedia/Visual.qml b/plugin/src/Caelestia/Multimedia/Visual.qml
+index cace2d9f..44d125c0 100644
+--- a/plugin/src/Caelestia/Multimedia/Visual.qml
++++ b/plugin/src/Caelestia/Multimedia/Visual.qml
+@@ -46,6 +46,8 @@ Item {
+         sourceComponent: VideoOutput {
+             fillMode: vis.fillMode
+             endOfStreamPolicy: VideoOutput.KeepLastFrame
++            // No smoothing here: it forces mipmap regeneration on every 4K frame (x2 screens),
++            // which stutters. The still Image below keeps smoothing, it minifies once.
+         }
+     }
+ 
+@@ -62,5 +64,6 @@ Item {
+         asynchronous: true
+         autoTransform: true
+         fillMode: vis.fillMode
++        smooth: true
+     }
+ }
+diff --git a/plugin/src/Caelestia/Multimedia/imagecache.cpp b/plugin/src/Caelestia/Multimedia/imagecache.cpp
+index 014981fe..edd51d33 100644
+--- a/plugin/src/Caelestia/Multimedia/imagecache.cpp
++++ b/plugin/src/Caelestia/Multimedia/imagecache.cpp
+@@ -6,6 +6,8 @@
+ #include <bit>
+ #include <cmath>
+ 
++#include <qbuffer.h>
++
+ #include "ktxencoder.hpp"
+ 
+ namespace caelestia::shell::multimedia {
+@@ -17,7 +19,7 @@ namespace {
+ constexpr unsigned k_minStep = 4;
+ constexpr unsigned k_stepsPerOctave = 16;
+ constexpr qint64 k_maxBytes = 512ll * 1024 * 1024;
+-constexpr int k_version = 3;
++constexpr int k_version = 5;
+ 
+ // Steps scale with the value so the excess stays within 1/k_stepsPerOctave of it
+ int roundUp(int value) {
+@@ -26,8 +28,17 @@ int roundUp(int value) {
+     return static_cast<int>((v + step - 1) / step * step);
+ }
+ 
++// Lossless PNG instead of BC3: the fitted frame is already at screen size, and BC3's block
++// artifacts were visible on photos and gradients at that size. A PNG of a downscaled photo is
++// comparable in size to its BC3 texture, and decodes directly as a regular QML image.
+ QByteArray encode(const QImage& image) {
+-    return image.isNull() ? QByteArray() : ktx::encodeBc3(image);
++    if (image.isNull())
++        return {};
++    QByteArray out;
++    QBuffer buffer(&out);
++    buffer.open(QIODevice::WriteOnly);
++    image.save(&buffer, "PNG");
++    return out;
+ }
+ 
+ } // namespace
+@@ -38,7 +49,7 @@ ImageCache* ImageCache::instance() {
+ }
+ 
+ ImageCache::ImageCache()
+-    : FileCache(u"multimedia/image"_s, k_maxBytes, u".ktx"_s, k_version) {}
++    : FileCache(u"multimedia/image"_s, k_maxBytes, u".png"_s, k_version) {}
+ 
+ QSize ImageCache::bucketFor(const QSize& devicePixels) {
+     if (devicePixels.isEmpty())
+diff --git a/plugin/src/Caelestia/Multimedia/ktxencoder.cpp b/plugin/src/Caelestia/Multimedia/ktxencoder.cpp
+index b8a525a7..1b4dd812 100644
+--- a/plugin/src/Caelestia/Multimedia/ktxencoder.cpp
++++ b/plugin/src/Caelestia/Multimedia/ktxencoder.cpp
+@@ -2,63 +2,14 @@
+ 
+ #include <qimageiohandler.h>
+ #include <qimagereader.h>
+-#include <qtconcurrentmap.h>
+-
+-#include <rgbcx.h>
+ 
+ #include <algorithm>
+-#include <array>
+ #include <cstring>
+-#include <mutex>
+-#include <numeric>
+ 
+ namespace caelestia::shell::multimedia::ktx {
+ 
+ namespace {
+ 
+-constexpr quint32 k_glRgba = 0x1908;
+-constexpr quint32 k_glBc3 = 0x83F3;
+-constexpr quint32 k_rgbcxLevel = 10;
+-constexpr std::array<quint8, 12> k_identifier = { 0xAB, 'K', 'T', 'X', ' ', '1', '1', 0xBB, '\r', '\n', 0x1A, '\n' };
+-
+-struct Header {
+-    std::array<quint8, 12> identifier;
+-    quint32 endianness;
+-    quint32 glType;
+-    quint32 glTypeSize;
+-    quint32 glFormat;
+-    quint32 glInternalFormat;
+-    quint32 glBaseInternalFormat;
+-    quint32 pixelWidth;
+-    quint32 pixelHeight;
+-    quint32 pixelDepth;
+-    quint32 numberOfArrayElements;
+-    quint32 numberOfFaces;
+-    quint32 numberOfMipmapLevels;
+-    quint32 bytesOfKeyValueData;
+-};
+-
+-static_assert(sizeof(Header) == 64);
+-
+-void initRgbcx() {
+-    static std::once_flag s_flag;
+-    std::call_once(s_flag, [] {
+-        rgbcx::init(rgbcx::bc1_approx_mode::cBC1Ideal);
+-    });
+-}
+-
+-void gatherBlock(const QImage& image, int bx, int by, quint8* out) {
+-    const int maxX = image.width() - 1;
+-    const int maxY = image.height() - 1;
+-    for (int y = 0; y < 4; ++y) {
+-        const quint8* row = image.constScanLine(std::min(by * 4 + y, maxY));
+-        for (int x = 0; x < 4; ++x) {
+-            const qsizetype px = std::min(bx * 4 + x, maxX);
+-            std::memcpy(out + static_cast<qsizetype>(y * 4 + x) * 4, row + px * 4, 4);
+-        }
+-    }
+-}
+-
+ bool rotates(const QImageReader& reader) {
+     return reader.transformation().testFlag(QImageIOHandler::TransformationRotate90);
+ }
+@@ -94,7 +45,18 @@ Fit fitFor(const QSize& native, const QSize& bucket, Qt::AspectRatioMode mode) {
+ 
+ QImage fitted(const QImage& image, const QSize& bucket, Qt::AspectRatioMode mode) {
+     const auto fit = fitFor(image.size(), bucket, mode);
+-    const auto scaled = image.scaled(fit.scaled, Qt::IgnoreAspectRatio, Qt::SmoothTransformation);
++    // Shrinking big sources straight to the bucket with one smooth scale smears detail the source
++    // had (and decoder-side scaled reads are worse: libjpeg IDCT scaling). Supersample instead:
++    // scale to twice the target first (capped at native size), then down to the target, which
++    // approximates area averaging and keeps the extra source resolution as sharpness.
++    QImage scaled = image;
++    if (fit.scaled.width() < image.width() || fit.scaled.height() < image.height()) {
++        const QSize intermediate(std::min(image.width(), fit.scaled.width() * 2),
++            std::min(image.height(), fit.scaled.height() * 2));
++        if (intermediate != image.size() && intermediate != fit.scaled)
++            scaled = image.scaled(intermediate, Qt::IgnoreAspectRatio, Qt::SmoothTransformation);
++    }
++    scaled = scaled.scaled(fit.scaled, Qt::IgnoreAspectRatio, Qt::SmoothTransformation);
+     return fit.crop.size() == fit.scaled ? scaled : scaled.copy(fit.crop);
+ }
+ 
+@@ -112,58 +74,22 @@ QImage readFitted(const QString& path, const QSize& bucket, Qt::AspectRatioMode
+     QImageReader reader(path);
+     reader.setAutoTransform(true);
+ 
++    // Decode as large as fitted() needs, no larger: sources over ~2x the target decode at an
++    // intermediate 2x size (bounded memory, e.g. libjpeg's 1/2 IDCT step for 8K), and fitted()
++    // smooth-scales from there. Direct scaled reads to the final size were the soft ones.
+     const auto native = reader.size();
+-    if (!native.isValid())
+-        return fitted(reader.read(), bucket, mode);
+-
+-    // The reader scales before it transforms
+-    const auto rotated = rotates(reader);
+-    const auto fit = fitFor(rotated ? native.transposed() : native, bucket, mode);
+-    reader.setScaledSize(rotated ? fit.scaled.transposed() : fit.scaled);
+-    auto image = reader.read();
+-    if (image.isNull() || fit.crop.size() == fit.scaled)
+-        return image;
+-    return image.copy(fit.crop);
+-}
+-
+-QByteArray encodeBc3(const QImage& source) {
+-    initRgbcx();
+-
+-    // Qt Quick expects premultiplied alpha in compressed textures
+-    const auto image = source.convertToFormat(QImage::Format_RGBA8888_Premultiplied);
+-    const int blocksW = (image.width() + 3) / 4;
+-    const int blocksH = (image.height() + 3) / 4;
+-    const auto imageSize = static_cast<quint32>(static_cast<qsizetype>(blocksW) * blocksH * 16);
+-
+-    Header header{};
+-    header.identifier = k_identifier;
+-    header.endianness = 0x04030201;
+-    header.glTypeSize = 1;
+-    header.glInternalFormat = k_glBc3;
+-    header.glBaseInternalFormat = k_glRgba;
+-    header.pixelWidth = static_cast<quint32>(image.width());
+-    header.pixelHeight = static_cast<quint32>(image.height());
+-    header.numberOfFaces = 1;
+-    header.numberOfMipmapLevels = 1;
+-
+-    const auto totalSize = static_cast<qsizetype>(sizeof(header) + sizeof(imageSize)) + imageSize;
+-    QByteArray out(totalSize, Qt::Uninitialized);
+-    std::memcpy(out.data(), &header, sizeof(header));
+-    std::memcpy(out.data() + sizeof(header), &imageSize, sizeof(imageSize));
+-    auto* blocks = reinterpret_cast<quint8*>(out.data() + sizeof(header) + sizeof(imageSize));
+-
+-    QList<int> rows(blocksH);
+-    std::iota(rows.begin(), rows.end(), 0);
+-
+-    QtConcurrent::blockingMap(rows, [&](int by) {
+-        alignas(16) quint8 pixels[64];
+-        for (int bx = 0; bx < blocksW; ++bx) {
+-            gatherBlock(image, bx, by, pixels);
+-            rgbcx::encode_bc3(k_rgbcxLevel, blocks + (static_cast<qsizetype>(by) * blocksW + bx) * 16, pixels);
++    if (native.isValid()) {
++        const auto rotated = rotates(reader);
++        const auto effective = rotated ? native.transposed() : native;
++        const auto fit = fitFor(effective, bucket, mode);
++        if (!fit.scaled.isEmpty()) {
++            const QSize intermediate(std::min(effective.width(), fit.scaled.width() * 2),
++                std::min(effective.height(), fit.scaled.height() * 2));
++            if (intermediate != effective && intermediate != fit.scaled)
++                reader.setScaledSize(rotated ? intermediate.transposed() : intermediate);
+         }
+-    });
+-
+-    return out;
++    }
++    return fitted(reader.read(), bucket, mode);
+ }
+ 
+ } // namespace caelestia::shell::multimedia::ktx
+diff --git a/plugin/src/Caelestia/Multimedia/ktxencoder.hpp b/plugin/src/Caelestia/Multimedia/ktxencoder.hpp
+index a7e45e2c..a0e17896 100644
+--- a/plugin/src/Caelestia/Multimedia/ktxencoder.hpp
++++ b/plugin/src/Caelestia/Multimedia/ktxencoder.hpp
+@@ -1,6 +1,5 @@
+ #pragma once
+ 
+-#include <qbytearray.h>
+ #include <qimage.h>
+ #include <qnamespace.h>
+ #include <qrect.h>
+@@ -23,6 +22,5 @@ struct Cover {
+ // The size Qt decodes path to when asked to cover bucket, invalid if unknown
+ [[nodiscard]] Cover coverFor(const QString& path, const QSize& bucket);
+ [[nodiscard]] QImage readFitted(const QString& path, const QSize& bucket, Qt::AspectRatioMode mode);
+-[[nodiscard]] QByteArray encodeBc3(const QImage& source);
+ 
+ } // namespace caelestia::shell::multimedia::ktx
+diff --git a/services/WallpaperFill.qml b/services/WallpaperFill.qml
+new file mode 100644
+index 00000000..320b131d
+--- /dev/null
++++ b/services/WallpaperFill.qml
+@@ -0,0 +1,51 @@
++pragma Singleton
++
++import QtQuick
++import Quickshell
++import Quickshell.Io
++import Caelestia.Scheme
++import qs.utils
++
++// NOTE(fork): how a wallpaper is fitted to the screen ("crop", "fit" or "stretch"), remembered
++// per wallpaper path: a portrait shot wants fit, an exact-aspect one is the same either way, and
++// neither choice suits every picture. Wallpapers without a pin fall back to fit.
++Singleton {
++    id: root
++
++    // { path: "crop" | "fit" | "stretch" }
++    property var modes: ({})
++
++    readonly property string currentMode: root.modeFor(Wallpapers.currentCommitted)
++
++    // "crop", "fit" or "stretch"
++    function modeFor(path: string): string {
++        return root.modes[path] ?? "fit";
++    }
++
++    function setMode(path: string, mode: string): void {
++        if (!path || ["crop", "fit", "stretch"].indexOf(mode) < 0)
++            return;
++        const next = Object.assign({}, root.modes);
++        next[path] = mode;
++        root.modes = next;
++        store.setText(JSON.stringify(next, null, 2));
++    }
++
++    function load(): void {
++        try {
++            const saved = JSON.parse(store.text() || "{}");
++            root.modes = saved && typeof saved === "object" && !Array.isArray(saved) ? saved : {};
++        } catch (e) {
++            root.modes = {};
++        }
++    }
++
++    FileView {
++        id: store
++
++        path: `${Paths.state}/wallpaper-fill.json`
++        printErrors: false
++        blockLoading: true
++        onLoaded: root.load()
++    }
++}

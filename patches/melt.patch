@@ -1,0 +1,355 @@
+diff --git a/3LA-GlitchClose/GlitchCloseEffect.cpp b/3LA-GlitchClose/GlitchCloseEffect.cpp
+index 7dfdff4..4f02fdd 100755
+--- a/3LA-GlitchClose/GlitchCloseEffect.cpp
++++ b/3LA-GlitchClose/GlitchCloseEffect.cpp
+@@ -95,6 +95,17 @@ void CGlitchCloseManager::setNoAnim(const PHLWINDOWREF& w, bool on) {
+         W->m_ruleApplicator->noAnim().unset(Desktop::Types::PRIORITY_SET_PROP);
+ }
+ 
++void CGlitchCloseManager::releaseEffect(const SEffect& e) {
++    if (e.noAnimSet)
++        setNoAnim(e.window, false);
++    if (const auto w = e.window.lock(); e.savedFade && Desktop::View::validMapped(w)) {
++        const auto& alpha = w->alpha().get(Desktop::View::WINDOW_ALPHA_FADE);
++        if (alpha && alpha->goal() == 0.F)
++            alpha->setValueAndWarp(*e.savedFade);
++        g_pHyprRenderer->damageBox(e.globalBox);
++    }
++}
++
+ // Compiled lazily on first draw: that happens mid-render, so the EGL context is
+ // guaranteed current. A failure latches -- there is no point recompiling the
+ // same broken source once per frame for the rest of the session.
+@@ -260,13 +271,7 @@ bool CGlitchCloseManager::beginEffect(const PHLWINDOW& w) {
+     const auto     PRESENTATION = w->presentation().renderPresentation();
+     const Vector2D pos          = w->position(Desktop::View::IGeometric::GEOMETRIC_CURRENT) + PRESENTATION.floatingOffset + PRESENTATION.workspaceOffset;
+ 
+-    // Stay strictly INSIDE the border, so the window keeps a clean border ring
+-    // framing the collapse and no border pixel is ever fed through the shader.
+-    // Without the inset the effect box sits flush against the border and edge
+-    // sampling (linear filtering at the 0..1 boundary) drags border colour into
+-    // the glitch, which shows up as a bright 1px frame around the effect.
+-    const double BORDER = static_cast<double>(std::max<int64_t>(w->presentation().borderSize(), 0));
+-    CBox         global = CBox{pos, SIZE}.expand(-BORDER);
++    CBox global{pos, SIZE};
+     if (global.w < 1.0 || global.h < 1.0)
+         return false;
+ 
+@@ -287,10 +292,10 @@ bool CGlitchCloseManager::beginEffect(const PHLWINDOW& w) {
+         return false;
+ 
+     // capture the window's pixels for the shader to tear apart. can fail for a
+-    // window already on its way out — the shader then falls back to static only.
++    // window already on its way out — leave native closing intact.
+     e.snapshot = g_pHyprRenderer->makeSnapshotFB(w);
+-    if (e.snapshot && !e.snapshot->isAllocated())
+-        e.snapshot.reset();
++    if (!e.snapshot || !e.snapshot->isAllocated())
++        return false;
+ 
+     // From here the window must never be seen again: the overlay owns those
+     // pixels until it is done. Hyprland's own close animation would otherwise
+@@ -326,6 +331,13 @@ SDispatchResult CGlitchCloseManager::dispatchClose() {
+         return {};
+     }
+ 
++    // Keep the tile occupied, but show only its captured texture.
++    auto& effect = m_effects.back();
++    if (const auto& alpha = W->alpha().get(Desktop::View::WINDOW_ALPHA_FADE)) {
++        effect.savedFade = alpha->goal();
++        alpha->setValueAndWarp(0.F);
++    }
++
+     // close_at is a fraction of the BURST. at the default 1.0 the close goes out
+     // as the burst ends, so the tile slot is held for the whole collapse; the
+     // hold that follows covers the app's own close latency, so the window is
+@@ -397,8 +409,7 @@ void CGlitchCloseManager::onRenderStage(const Event::SRenderStageEvent& ev) {
+     for (auto it = m_effects.begin(); it != m_effects.end();) {
+         const auto EMON = it->monitor.lock();
+         if (!EMON) {
+-            if (it->noAnimSet)
+-                setNoAnim(it->window, false);
++            releaseEffect(*it);
+             it = m_effects.erase(it);
+             continue;
+         }
+@@ -419,8 +430,7 @@ void CGlitchCloseManager::onRenderStage(const Event::SRenderStageEvent& ev) {
+         if (it->fadeStart && FADED >= T.fade) {
+             // only reachable with the window still alive when the hold ran out,
+             // so hand it back the close animation we suppressed
+-            if (it->noAnimSet)
+-                setNoAnim(it->window, false);
++            releaseEffect(*it);
+             // the real close went out at duration * close_at, i.e. before this
+             // point, so the pending entry has done its job. dropping it here is
+             // what keeps an app that never closed from leaving one behind (the
+@@ -440,7 +450,7 @@ void CGlitchCloseManager::onRenderStage(const Event::SRenderStageEvent& ev) {
+         if (EMON == MON) {
+             // don't paint over a workspace the closed window was never on
+             const auto WS = it->workspace.lock();
+-            if ((!WS || MON->m_activeWorkspace == WS || MON->m_activeSpecialWorkspace == WS) && ensureShader() && ensureTarget(*it, MON)) {
++            if ((it->savedFade || !Desktop::View::validMapped(it->window)) && (!WS || MON->m_activeWorkspace == WS || MON->m_activeSpecialWorkspace == WS) && ensureShader() && ensureTarget(*it, MON)) {
+                 renderToTarget(ctx, *it, MON, ELAPSED, T.duration, ENV);
+                 drawEffect(ctx, *it, MON, ELAPSED, T.duration, ENV);
+             }
+@@ -473,8 +483,7 @@ void CGlitchCloseManager::reset() {
+     m_pending.clear();
+ 
+     for (const auto& E : m_effects)
+-        if (E.noAnimSet)
+-            setNoAnim(E.window, false);
++        releaseEffect(E);
+     m_effects.clear();
+     m_textTex.reset();
+ 
+diff --git a/3LA-GlitchClose/GlitchCloseEffect.hpp b/3LA-GlitchClose/GlitchCloseEffect.hpp
+index 5595843..fb3b7fc 100755
+--- a/3LA-GlitchClose/GlitchCloseEffect.hpp
++++ b/3LA-GlitchClose/GlitchCloseEffect.hpp
+@@ -79,6 +79,7 @@ class CGlitchCloseManager {
+         // we suppressed the window's own close animation; put it back if the
+         // window outlives the effect (an app that refused to close)
+         bool                                  noAnimSet = false;
++        std::optional<float> savedFade;
+     };
+ 
+     // a managed close: effect already playing over the live window, real close
+@@ -100,6 +101,7 @@ class CGlitchCloseManager {
+     static STiming timing();
+ 
+     bool        beginEffect(const PHLWINDOW& w);
++    static void releaseEffect(const SEffect& e);
+     static void setNoAnim(const PHLWINDOWREF& w, bool on);
+     bool        ensureShader();
+     bool        ensureTarget(SEffect& e, const PHLMONITOR& mon);
+diff --git a/3LA-GlitchClose/shader.hpp b/3LA-GlitchClose/shader.hpp
+index 36aab0a..520dff5 100755
+--- a/3LA-GlitchClose/shader.hpp
++++ b/3LA-GlitchClose/shader.hpp
+@@ -17,10 +17,6 @@ void main() {
+ }
+ )#";
+ 
+-// CCTV/VHS signal collapse, entirely per-pixel: time-stepped slice tearing,
+-// macroblock corruption, vertical melt, a rolling bright bar, per-channel
+-// chromatic aberration, digital static, scanlines, backdrop collapse, vignette.
+-//
+ // UV convention: v_texcoord.y == 0 is the TOP of the window and y runs DOWN,
+ // x runs left to right across it, both in the monitor's LOGICAL orientation --
+ // so every tear, slice and melt below is authored in screen space and stays
+@@ -40,7 +36,7 @@ in vec2 v_texcoord;
+ layout(location = 0) out vec4 fragColor;
+ 
+ uniform sampler2D tex;
+-uniform float hasTex;       // 0.0 = capture failed, synthesise everything
++uniform float hasTex;       // 0.0 = capture failed, skip draw
+ 
+ uniform vec2  uvOffset;     // local uv (0,0) in `tex`
+ uniform mat2  uvXf;         // local uv basis in `tex`
+@@ -51,144 +47,74 @@ uniform float env;          // 1 during the burst, ramps to 0 across the fade
+ uniform float seed;
+ 
+ uniform float strength;
+-uniform float aberration;
+-uniform float blocks;
+-uniform float noiseAmount;
+-uniform float scanlines;
+-uniform float roll;         // rolling bright bar only
+-uniform float melt;         // wavy vertical tear boundary
+-uniform float tear;         // v-sync style frame tear
+-uniform float tearSpeed;    // seam sweeps per burst
+-uniform float ghost;        // whole-frame echo copies
+-uniform float vignette;
+-uniform float backdropAlpha;
+-
+-uniform vec3  colBackdrop;
+-uniform vec3  colFringe1;
+-uniform vec3  colFringe2;
+-
+-float hash21(vec2 p) {
+-    return fract(sin(dot(p, vec2(127.1, 311.7)) + seed) * 43758.5453123);
+-}
++uniform float melt;
++uniform vec3 colFringe1;
+ 
+-float vnoise(vec2 p) {
+-    vec2 i = floor(p);
+-    vec2 f = fract(p);
+-    f = f * f * (3.0 - 2.0 * f);
+-    return mix(mix(hash21(i), hash21(i + vec2(1.0, 0.0)), f.x),
+-               mix(hash21(i + vec2(0.0, 1.0)), hash21(i + vec2(1.0, 1.0)), f.x), f.y);
++float rand1(float n) {
++    float a = fract((n + seed * 71.0) * .1031);
++    a *= a + 33.33;
++    return fract(a * (a + a));
+ }
+ 
+-// samples the captured window. outside the window rect it returns nothing, so a
+-// displaced band tears a hole through to the desktop instead of smearing an
+-// edge texel sideways.
+-vec4 sampleSrc(vec2 uv) {
+-    if (hasTex < 0.5)
+-        return vec4(0.0);
+-    if (uv.x < 0.0 || uv.x > 1.0 || uv.y < 0.0 || uv.y > 1.0)
+-        return vec4(0.0);
+-    return texture(tex, uvOffset + uvXf * uv);
++vec4 row(float y) {
++    vec2 uv = vec2(v_texcoord.x, (y+.5)/resolution.y);
++    return textureLod(tex, uvOffset + uvXf * uv, 0.);
+ }
+ 
+ void main() {
+-    vec2  uv = v_texcoord;
+-    float P  = clamp(progress, 0.0, 1.0);
+-
+-    // eases in, spikes as the feed dies
+-    float S = strength * clamp(0.2 + P * P * 1.6, 0.0, 1.8);
+-
+-    // geometry holds for a step at a time so bands visibly tear rather than
+-    // shimmering at the refresh rate
+-    float STEP = floor(progress * 16.0);
+-
+-    // 0) v-sync frame tear: one hard horizontal seam sweeping down the window,
+-    //    everything under it shifted sideways as if that half of the frame
+-    //    arrived late. uv.y == 0 is the bottom, so seam counts down from 1.
+-    //    The shifted half is also evaluated one STEP out of date, which is what
+-    //    makes the seam read as a frame boundary instead of a plain offset.
+-    float sweep  = progress * max(tearSpeed, 0.0) + seed;
+-    float seam   = 1.0 - fract(sweep);
+-    float below  = step(uv.y, seam) * step(0.001, tear);
+-    float tearDx = (hash21(vec2(floor(sweep), 91.0)) - 0.5) * 0.22 * tear * S;
+-    float TSTEP  = STEP + below;
+-
+-    // 1) horizontal slice displacement
+-    float bandCount = mix(8.0, 48.0, P);
+-    float band      = floor(uv.y * bandCount);
+-    float slice     = 0.0;
+-    if (hash21(vec2(band, TSTEP)) > 1.0 - 0.55 * blocks)
+-        slice = (hash21(vec2(band, TSTEP + 7.0)) - 0.5) * 0.35 * blocks * S;
+-
+-    // 2) macroblock corruption
+-    vec2  blockId  = floor(uv * vec2(14.0, 9.0));
+-    vec2  blockOff = vec2(0.0);
+-    if (hash21(blockId + TSTEP * 3.7) > 1.0 - 0.30 * blocks * P)
+-        blockOff = (vec2(hash21(blockId + 11.0), hash21(blockId + 23.0)) - 0.5) * 0.12 * blocks * S;
+-
+-    // 3) rolling bright bar (roll) and the wavy vertical tear boundary (melt).
+-    //    Independent dials: melt is what makes the torn edge ripple across x
+-    //    rather than shear flat, so it can be removed without losing the bar.
+-    float rollBar = smoothstep(0.10, 0.0, abs(uv.y - fract(progress * 1.7 + seed))) * roll;
+-    float meltAmt = vnoise(vec2(uv.x * 22.0, STEP)) * 0.06 * melt * S;
+-
+-    vec2  duv = uv + vec2(slice + rollBar * 0.05 * S + below * tearDx, meltAmt) + blockOff;
+-
+-    // 4) per-channel chromatic aberration
+-    float ab  = aberration * (0.004 + 0.028 * P) * S + rollBar * 0.01;
+-    vec4  cr  = sampleSrc(duv + vec2( ab, 0.0));
+-    vec4  cg  = sampleSrc(duv);
+-    vec4  cb  = sampleSrc(duv + vec2(-ab, 0.0));
+-
+-    float a   = max(max(cr.a, cg.a), cb.a);
+-    // framebuffer textures are premultiplied; work straight, re-premultiply at the end
+-    vec3  rgb = a > 0.001 ? vec3(cr.r, cg.g, cb.b) / a : vec3(0.0);
+-
+-    // 5) ghost copies: the whole frame echoed sideways at low alpha, added
+-    //    rather than blended so overlaps brighten. This is what makes a torn
+-    //    frame read as a DOUBLED SIGNAL instead of merely displaced strips, and
+-    //    is the single most recognisable part of the look.
+-    if (ghost > 0.001) {
+-        float gdx = (0.004 + 0.026 * P) * ghost * S;
+-        vec4  g1  = sampleSrc(duv + vec2(gdx, 0.0));
+-        vec4  g2  = sampleSrc(duv - vec2(gdx * 1.4, 0.0));
+-        vec3  s1  = g1.a > 0.001 ? g1.rgb / g1.a : vec3(0.0);
+-        vec3  s2  = g2.a > 0.001 ? g2.rgb / g2.a : vec3(0.0);
+-        rgb += (s1 * 0.22 + s2 * 0.16) * ghost;
+-        a    = max(a, max(g1.a * 0.22, g2.a * 0.16) * ghost);
++    fragColor = vec4(0.);
++    if (hasTex < .5 || progress >= 1.) return;
++    float t = clamp(progress,0.,1.);
++    vec2 pixel = floor(v_texcoord * resolution);
++    float x = pixel.x, y = pixel.y;
++    float lane = floor(x/3.);
++    float grain = rand1(x+832.);
++    float drive = .64*rand1(lane)+.24*rand1(floor(x/11.)+96.)+.12*grain;
++    float steps = 13.+floor(10.*rand1(lane+91.));
++    float tick = floor(t*steps);
++    float localTime = mix(t,tick/steps,.78);
++    float flow = smoothstep(.04,.76,localTime*(.76+.55*drive))*melt;
++    float reach = min(144.,resolution.y*.34)*min(1.,strength*flow*(.13+1.65*drive*drive));
++    // Look only upstream. Lock probes to image rows so the source stays
++    // fixed as the tip advances. Prefer edges over flat backgrounds.
++    float anchor = y, best = 0.;
++    float offset = floor(rand1(lane+47.)*6.);
++    float probe = y-mod(y-offset,6.);
++    vec4 below = row(y);
++    for(int i=0; i<25; ++i, probe-=6.) {
++        if(probe < 3. || y-probe >= reach) break;
++        vec4 c = row(probe);
++        vec3 delta = abs(c.rgb-below.rgb);
++        float contrast = max(delta.r,max(delta.g,delta.b));
++        float light = max(c.r,max(c.g,c.b));
++        float score = contrast*(.04+.96*light)*c.a*(1.-.5*(y-probe)/max(1.,reach));
++        if(score>best) { best=score; anchor=probe; }
++        below=c;
+     }
+-
+-    // without a capture there is nothing to tear, so the static and backdrop
+-    // start immediately instead of ramping in over the window's own pixels
+-    float bdOn = mix(0.02, 0.35, hasTex);
+-    float stOn = mix(0.00, 0.25, hasTex);
+-
+-    // 6) fringe tint on the displaced bands
+-    float displaced = clamp((abs(slice) + abs(blockOff.x) + abs(blockOff.y)) * 24.0, 0.0, 1.0);
+-    vec3  fringe    = mix(colFringe1, colFringe2, hash21(vec2(band, TSTEP + 3.0)));
+-    rgb = mix(rgb, rgb * 0.4 + fringe * 0.8, displaced * 0.55);
+-    rgb += rollBar * 0.35;
+-
+-    // 7) backdrop collapse
+-    float bd = smoothstep(bdOn, min(bdOn + 0.6, 0.95), P) * backdropAlpha;
+-    rgb = mix(rgb, colBackdrop, bd);
+-    a   = max(a, bd);
+-
+-    // 8) digital static
+-    float staticRamp = smoothstep(stOn, min(stOn + 0.75, 1.0), P);
+-    float grain      = hash21(floor(uv * resolution * 0.5) + TSTEP * 13.0);
+-    float nAmt       = noiseAmount * (0.12 + 0.9 * staticRamp);
+-    rgb = mix(rgb, vec3(grain), nAmt);
+-    a   = max(a, nAmt * staticRamp);
+-
+-    // 9) scanlines — 2px on, 2px off, kept off trig to dodge precision loss at
+-    //    large arguments on hidpi framebuffers
+-    rgb *= 1.0 - scanlines * 0.45 * step(0.5, fract(uv.y * resolution.y * 0.25));
+-
+-    // 10) vignette, tightening as the feed collapses
+-    vec2  vc = (uv - 0.5) * 2.0;
+-    rgb *= 1.0 - vignette * smoothstep(0.5, 1.6, dot(vc, vc)) * (0.3 + 0.7 * P);
+-
+-    a         = clamp(a, 0.0, 1.0) * env;
+-    fragColor = vec4(clamp(rgb, 0.0, 1.0) * a, a);
++    float distancePx = y-anchor;
++    float depth = distancePx/max(reach,1.);
++    float pull = smoothstep(.055,.26,best)*smoothstep(0.,.32,flow);
++    pull *= 1.-smoothstep(.82,1.,depth);
++    // Stretch a few source rows, leaving the silhouette and top row pinned.
++    float src = y-distancePx*pull*(.987+.012*grain);
++    vec4 c = row(src);
++    float strand = pull*smoothstep(0.,9.,distancePx);
++    float tint = smoothstep(.47,.82,t+.12*depth)*strand;
++    float value = max(c.r,max(c.g,c.b));
++    c.rgb = mix(c.rgb,colFringe1*min(c.a,1.22*value),tint);
++    c.rgb = min(vec3(c.a), c.rgb*(1.+strand*(grain-.5)*.19));
++    // Fixed fracture map. Each segment disappears once, with no alpha ramp.
++    float group = floor(x/16.);
++    float cut = rand1(lane+311.);
++    float segment = floor((y+57.*cut)/(9.+19.*rand1(lane+414.)));
++    float chip = rand1(segment+lane*37.);
++    float front = .36 + .29*v_texcoord.y + .12*rand1(group+19.)
++                  + .10*cut + .055*chip + .025*grain;
++    float tail = .75 + .13*depth + .07*cut + .045*chip;
++    float end = mix(front,max(front,tail),strand);
++    if (t >= end) return;
++    float rim = step(end-.038,t)*smoothstep(.44,.78,t);
++    c.rgb = mix(c.rgb,colFringe1*min(c.a,value*1.2+.12*c.a),rim*.72);
++    fragColor = c * env;
+ }
+ )#";

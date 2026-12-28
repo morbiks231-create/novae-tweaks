@@ -1,0 +1,221 @@
+{
+  "appearance": {
+    "anim": {
+      "durations": {
+        "scale": 0.95
+      }
+    },
+    "transparency": {
+      "enabled": true
+    }
+  },
+  "background": {
+    "desktopWidgets": {
+      "enabled": true,
+      "entries": [
+        {
+          "col": 1,
+          "enabled": true,
+          "h": 0,
+          "id": "lyrics",
+          "photoInterval": 0,
+          "photos": [],
+          "right": true,
+          "row": 19,
+          "style": "blur",
+          "type": "highlight",
+          "w": 0
+        },
+        {
+          "col": 1,
+          "enabled": true,
+          "h": 3,
+          "id": "media",
+          "photoInterval": 0,
+          "photos": [],
+          "right": true,
+          "row": 16,
+          "style": "blur",
+          "type": "strip",
+          "w": 14
+        },
+        {
+          "col": 1,
+          "enabled": true,
+          "h": 4,
+          "id": "games",
+          "photoInterval": 0,
+          "photos": [],
+          "right": true,
+          "row": 12,
+          "style": "blur",
+          "type": "featured",
+          "w": 14
+        },
+        {
+          "col": 1,
+          "enabled": true,
+          "h": 11,
+          "id": "fetch",
+          "photoInterval": 0,
+          "photos": [],
+          "right": false,
+          "row": 12,
+          "style": "blur",
+          "type": "large",
+          "w": 11
+        }
+      ]
+    },
+    "floorEqualizer": {
+      "amplitude": 0.8,
+      "enabled": false,
+      "hideWithWindows": true,
+      "response": "sqrt",
+      "smoothness": 0.1,
+      "style": "line"
+    },
+    "perScreenWallpapers": false,
+    "randomWallpaperOnStart": true,
+    "wallpaperCycle": true,
+    "wallpaperEnabled": true
+  },
+  "bar": {
+    "activeWindow": {
+      "compact": false
+    },
+    "clock": {
+      "background": false,
+      "showDate": false,
+      "showSeconds": false
+    },
+    "hideMiddleOnDesktop": true,
+    "persistent": true,
+    "position": "Bottom",
+    "scrollActions": {
+      "brightness": true
+    },
+    "statusIcons": [
+      {
+        "enabled": true,
+        "id": "lockStatus"
+      },
+      {
+        "enabled": true,
+        "id": "audio"
+      },
+      {
+        "enabled": false,
+        "id": "microphone"
+      },
+      {
+        "enabled": true,
+        "id": "kbLayout"
+      },
+      {
+        "enabled": false,
+        "id": "network"
+      },
+      {
+        "enabled": false,
+        "id": "bluetooth"
+      },
+      {
+        "enabled": true,
+        "id": "battery"
+      }
+    ],
+    "tray": {
+      "background": false,
+      "compact": false,
+      "recolour": false
+    }
+  },
+  "border": {
+    "rounding": 18
+  },
+  "dashboard": {
+    "grid": [
+      {
+        "h": 2,
+        "id": "weather",
+        "w": 4,
+        "x": 0,
+        "y": 0
+      },
+      {
+        "h": 2,
+        "id": "profile",
+        "w": 5,
+        "x": 4,
+        "y": 0
+      },
+      {
+        "h": 4,
+        "id": "clock",
+        "w": 3,
+        "x": 0,
+        "y": 2
+      },
+      {
+        "h": 4,
+        "id": "calendar",
+        "w": 4,
+        "x": 3,
+        "y": 2
+      },
+      {
+        "h": 4,
+        "id": "resources",
+        "w": 2,
+        "x": 7,
+        "y": 2
+      },
+      {
+        "h": 6,
+        "id": "media",
+        "w": 3,
+        "x": 9,
+        "y": 0
+      }
+    ],
+    "showClockSeconds": false
+  },
+  "general": {
+    "idle": {
+      "timeouts": [
+        {
+          "enabled": true,
+          "idleAction": "lock",
+          "timeout": 1500
+        },
+        {
+          "enabled": true,
+          "idleAction": "dpms off",
+          "returnAction": "dpms on",
+          "timeout": 1740
+        },
+        {
+          "enabled": true,
+          "idleAction": [
+            "suspendThenHibernate"
+          ],
+          "timeout": 3600
+        }
+      ]
+    },
+    "language": "ru"
+  },
+  "paths": {},
+  "services": {
+    "gpuType": "Nvidia"
+  },
+  "sidebar": {
+    "side": "Left"
+  },
+  "utilities": {
+    "bottomText": {
+      "enabled": true
+    }
+  }
+}

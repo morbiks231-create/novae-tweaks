@@ -1,0 +1,58 @@
+#!/bin/sh
+# Only applied inside the qs process; the environment is cleaned up so the
+# library is never inherited by applications spawned from the shell.
+QS_PRELOAD="${HOME}/.local/lib/caelestia-fps/libqsg_fix.so${LD_PRELOAD:+:${LD_PRELOAD}}"
+
+# Hyprland 0.57 + NVIDIA: the initial atomic commit of the second output
+# (DP-1) can fail with EINVAL and be retried forever (Hyprland issue #16728).
+# hypr-user.lua cycles DP-1 once after startup and then writes the marker.
+# Do not start Quickshell before that cycle finishes: Quickshell 0.3.2
+# segfaults when a monitor disappears while its panels exist (issue #1596).
+if [ -n "${HYPRLAND_INSTANCE_SIGNATURE:-}" ] && command -v hyprctl >/dev/null 2>&1 && command -v jq >/dev/null 2>&1; then
+    runtime="${XDG_RUNTIME_DIR:-/run/user/$(id -u)}"
+    hdir="$runtime/hypr/$HYPRLAND_INSTANCE_SIGNATURE"
+    log="$hdir/hyprland.log"
+    # hypr-user.lua keys its marker by Hyprland PID because Hyprland's own
+    # environment may carry the signature of the process that launched it.
+    hpid=$(hyprctl instances -j 2>/dev/null | jq -r --arg sig "$HYPRLAND_INSTANCE_SIGNATURE" '[.[] | select(.instance == $sig)][0].pid // empty' 2>/dev/null)
+    marker="$runtime/caelestia-dp1-ready-$hpid"
+
+    i=0
+    while [ "$i" -lt 80 ] && { [ -z "$hpid" ] || [ ! -e "$marker" ]; }; do
+        sleep 0.1
+        i=$((i + 1))
+    done
+
+    # Wait for DP-1 to report its 144 Hz mode (Qt samples the fastest screen
+    # refresh rate once when the animation timer is created).
+    i=0
+    while [ "$i" -lt 30 ]; do
+        if hyprctl monitors -j 2>/dev/null | jq -e 'any(.[]; .name == "DP-1" and .refreshRate >= 120) or (map(.name) | index("DP-1") | not)' >/dev/null 2>&1; then
+            break
+        fi
+        sleep 0.1
+        i=$((i + 1))
+    done
+
+    # Require the Hyprland log to stay quiet for 0.5 s, so the atomic-commit
+    # retry loop is not running when the shell starts.
+    last=-1
+    quiet=0
+    i=0
+    while [ "$i" -lt 30 ]; do
+        size=0
+        [ -f "$log" ] && size=$(wc -c < "$log" 2>/dev/null | tr -d ' ')
+        [ -n "$size" ] || size=0
+        if [ "$size" = "$last" ]; then
+            quiet=$((quiet + 1))
+        else
+            quiet=0
+            last=$size
+        fi
+        [ "$quiet" -ge 5 ] && break
+        sleep 0.1
+        i=$((i + 1))
+    done
+fi
+
+exec env LD_PRELOAD="$QS_PRELOAD" /usr/bin/qs "$@"
