@@ -114,15 +114,28 @@ The test uses disposable directories for a reset, unrelated upstream edits, a co
 
 ## Optional tools
 
-**CaptureGuard** uses pw-mon and pw-dump. Supply an existing local image or video and keep the environment file private. Capture detection has latency and cannot guarantee that a frame stays hidden.
+**CaptureGuard** starts with the Hyprland session. It uses pw-mon, pw-dump, stdbuf and Quickshell IPC. Shared wallpaper mode switches the whole desktop. In per-screen mode, a stream without an output name protects all connected screens. Supply an existing local image or video and keep the environment file private. Capture detection has latency and cannot guarantee that a frame stays hidden.
 
 ```bash
 install -Dm755 optional/captureguard.py ~/.local/bin/captureguard.py
 install -Dm644 optional/caelestia-captureguard.service ~/.config/systemd/user/caelestia-captureguard.service
+umask 077
 printf 'CAPTURE_WALLPAPER="%s"\n' "$HOME/Pictures/capture.png" > ~/.config/caelestia/captureguard.env
 systemctl --user daemon-reload
 test -f "$HOME/Pictures/capture.png" && systemctl --user enable --now caelestia-captureguard.service
 ```
+
+For an existing installation, keep your configured wallpaper path. Replace the script and unit with the two install commands above, then run:
+
+```bash
+systemctl --user daemon-reload
+systemctl --user reenable caelestia-captureguard.service
+systemctl --user restart caelestia-captureguard.service
+journalctl --user -u caelestia-captureguard.service -b -n 10
+python3 optional/test_captureguard.py
+```
+
+If recovery is enabled, run enable.sh again with the same stock directory to refresh the saved copies.
 
 **Session supervisor.** Install the staged start-hyprland as /usr/local/bin/novae-start-hyprland. Create a separate copy of /usr/share/wayland-sessions/hyprland.desktop named novae-watchdog.desktop with Name=Novae Watchdog and Exec=/usr/local/bin/novae-start-hyprland. Keep the original login option available.
 

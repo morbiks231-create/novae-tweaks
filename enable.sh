@@ -23,7 +23,7 @@ while read -r file; do
     install -D -m "$(stat -c %a "$HOME/$file")" "$HOME/$file" "$root/saved/$file"
 done < <(
     find home -type f -printf '%P\n'
-    printf '%s\n' .local/bin/captureguard.py .config/systemd/user/caelestia-captureguard.service \
+    printf '%s\n' .config/caelestia/captureguard.env .local/bin/captureguard.py .config/systemd/user/caelestia-captureguard.service \
         .local/lib/caelestia-fps/libqsg_fix.so
     (cd "$HOME"; find .local/src/3LA-Plugins/3LA-GlitchClose -maxdepth 1 -type f \
         \( -name '*.cpp' -o -name '*.hpp' -o -name Makefile \))

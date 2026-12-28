@@ -1,6 +1,8 @@
 [Unit]
-Description=CaptureGuard - swap wallpaper to Misa while screen is captured
+Description=Switch wallpaper during PipeWire screen sharing
 Wants=caelestia-shell.service
+After=caelestia-shell.service
+PartOf=hyprland-session.target
 
 [Service]
 EnvironmentFile=%h/.config/caelestia/captureguard.env
@@ -9,4 +11,4 @@ Restart=always
 RestartSec=2
 
 [Install]
-WantedBy=default.target
+WantedBy=hyprland-session.target

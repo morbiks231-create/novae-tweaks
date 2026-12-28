@@ -1,14 +1,5 @@
 #!/usr/bin/env python3
-"""Swap the captured screen's wallpaper to Misa while a screen capture runs, restore after.
-
-Event-driven only: pw-mon subscribes to the PipeWire registry and streams node add/remove
-events; a matching event triggers an immediate pw-dump scan. No timers, no polling.
-On capture start the screen's current wallpaper is saved, other screens are
-pinned to their own entries (per-screen mode falls back to the shared wallpaper, which the
-setFor below moves to Misa), and Misa is set on the captured screen via QS IPC. On capture
-end the saved wallpaper is restored. Chain state in ~/.local/state/caelestia/captureguard.json
-also pauses the QS wallpaper rotator.
-"""
+"""Temporarily switch Caelestia wallpaper during a PipeWire screencast."""
 import json
 import os
 import queue
@@ -21,8 +12,8 @@ MISA = os.environ["CAPTURE_WALLPAPER"]
 STATE_DIR = os.path.expanduser("~/.local/state/caelestia")
 STATE = os.path.join(STATE_DIR, "captureguard.json")
 SCREENS_FILE = os.path.join(STATE_DIR, "wallpaper-screens.json")
-PATH_FILE = os.path.join(STATE_DIR, "wallpaper", "path.txt")
-QS = ["qs", "-c", "caelestia", "ipc", "call", "wallpaper"]
+CONFIG = os.path.expanduser("~/.config/caelestia/shell.json")
+QS = ["/usr/bin/qs", "-c", "caelestia", "ipc", "call", "wallpaper"]
 GONE_AFTER = 0.4  # screencast absent this long -> capture over (renegotiation slack)
 
 
@@ -30,11 +21,21 @@ def log(*a):
     print("[captureguard]", *a, flush=True)
 
 
+def ipc(action, *args):
+    result = subprocess.run(QS + [action, *args], capture_output=True, text=True,
+                            check=True, timeout=5)
+    return result.stdout.strip()
+
+
+def current_for(screen):
+    return ipc("getFor", screen) if screen else ipc("get")
+
+
 def ipc_set_for(screen, path):
-    try:
-        subprocess.run(QS + ["setFor", screen, path], capture_output=True, text=True, timeout=10)
-    except Exception as e:
-        log("ipc fail", screen, path, e)
+    if screen:
+        ipc("setFor", screen, path)
+    else:
+        ipc("set", path)
 
 
 def read_json(path, default):
@@ -44,36 +45,20 @@ def read_json(path, default):
         return default
 
 
-def screen_paths():
-    return read_json(SCREENS_FILE, {}) or {}
-
-
-def current_for(screen):
-    """What QS shows on a screen: its own entry, else the shared wallpaper."""
-    own = screen_paths().get(screen)
-    if own:
-        return own
-    try:
-        return open(PATH_FILE).read().strip()
-    except Exception:
-        return ""
-
-
 def monitors():
-    try:
-        out = subprocess.run(["hyprctl", "monitors", "-j"], capture_output=True, text=True, timeout=5)
-        return [m["name"] for m in json.loads(out.stdout)]
-    except Exception:
-        return []
+    # systemd can retain a missing or stale environment across compositor restarts.
+    instances = json.loads(subprocess.check_output(["hyprctl", "-j", "instances"], timeout=5))
+    if len(instances) == 1:
+        os.environ.update(HYPRLAND_INSTANCE_SIGNATURE=instances[0]["instance"],
+                          WAYLAND_DISPLAY=instances[0]["wl_socket"])
+    result = subprocess.run(["hyprctl", "-j", "monitors"], capture_output=True,
+                            text=True, check=True, timeout=5)
+    return [m["name"] for m in json.loads(result.stdout)]
 
 
 def pw_objects():
-    try:
-        out = subprocess.run(["pw-dump"], capture_output=True, text=True, timeout=5)
-        return json.loads(out.stdout)
-    except Exception as e:
-        log("pw-dump fail", e)
-        return []
+    result = subprocess.run(["pw-dump"], capture_output=True, text=True, timeout=5, check=True)
+    return json.loads(result.stdout)
 
 
 def is_screencast(props):
@@ -119,8 +104,6 @@ def captured_screens(objects, names):
         if not is_screencast(props):
             continue
         scr = screen_of(o, objects, names)
-        log("screencast node", o.get("id"), props.get("node.name"), "->", scr or "all",
-            "| props:", json.dumps(props, ensure_ascii=False)[:400])
         for n in ([scr] if scr else names):
             found.setdefault(n, set()).add(o.get("id"))
     return found
@@ -148,7 +131,7 @@ class Watcher:
     def _run(self):
         while True:
             try:
-                proc = subprocess.Popen(["pw-mon"], stdout=subprocess.PIPE, text=True, bufsize=1)
+                proc = subprocess.Popen(["stdbuf", "-oL", "pw-mon"], stdout=subprocess.PIPE, text=True, bufsize=1)
             except Exception as e:
                 log("pw-mon spawn fail", e)
                 time.sleep(2)
@@ -157,7 +140,7 @@ class Watcher:
             removed = False
             for line in proc.stdout:
                 low = line.lower()
-                if "screencast" in low or "portal" in low:
+                if "screencast" in low or "portal" in low or "xdph-streaming" in low:
                     self.events.put("scan")
                 elif line.startswith("removed:"):
                     removed = True
@@ -172,71 +155,70 @@ class Watcher:
 
 def main():
     previous = read_json(STATE, {}).get("previous", {}) or {}
-    last_seen = {s: time.monotonic() for s in previous}
-    scheduled = set()
-    save_state(previous)  # ensure the file exists before QS's rotator watcher attaches
-    log("start, restored state:", previous)
-
+    os.makedirs(STATE_DIR, exist_ok=True)
+    if not os.path.isfile(MISA):
+        raise FileNotFoundError("CAPTURE_WALLPAPER must point to a local file")
+    save_state(previous)
     events = queue.SimpleQueue()
     watcher = Watcher(events)
     watcher.start()
-
-    def reconcile():
-        names = monitors()
-        now = captured_screens(pw_objects(), names)
-        watcher.screencast_ids = set().union(*now.values()) if now else set()
-        t = time.monotonic()
-
-        for scr in list(previous):
-            if scr in now:
-                last_seen[scr] = t
-            elif t - last_seen.get(scr, t) >= GONE_AFTER:
-                prev = previous.pop(scr)
-                last_seen.pop(scr, None)
-                log("capture ended on", scr, "restoring", prev)
-                ipc_set_for(scr, prev)
-                save_state(previous)
-            elif scr not in scheduled:
-                # Absent but within the slack window: in event-only mode no further scan is
-                # guaranteed, so schedule the confirming one instead of waiting forever.
-                scheduled.add(scr)
-
-                def recheck(scr=scr):
-                    scheduled.discard(scr)
-                    events.put("scan")
-
-                threading.Timer(GONE_AFTER - (t - last_seen.get(scr, t)) + 0.05, recheck).start()
-
-        for scr in now:
-            if scr in previous:
-                last_seen[scr] = t
-                continue
-            prev = current_for(scr)
-            if not prev or prev == MISA:
-                continue  # nothing sane to restore to; leave as is
-            # Pin screens without their own entry first: per-screen mode falls back to the
-            # shared wallpaper, and set_for below moves the shared one to Misa.
-            own = screen_paths()
-            for other in names:
-                if other != scr and other not in own:
-                    ipc_set_for(other, current_for(other))
-            previous[scr] = prev
-            last_seen[scr] = t
-            save_state(previous)  # hold first: pauses the rotator before the swap lands
-            log("capture on", scr, "prev:", prev, "-> Misa")
-            ipc_set_for(scr, MISA)
-
-    reconcile()
+    absent = {}
+    delay = 0
     while True:
-        events.get()  # blocks until pw-mon reports a relevant node event; no timer anywhere
-        # Coalesce bursts: one scan covers events queued during it.
-        time.sleep(0.05)
-        while True:
+        if delay != 0:
             try:
-                events.get_nowait()
+                events.get(timeout=delay)
+                time.sleep(.05)
+                while True:
+                    events.get_nowait()
             except queue.Empty:
-                break
-        reconcile()
+                pass
+        delay = None
+        try:
+            objects = pw_objects()
+            # A missing session or failed scan is not an end-of-capture event.
+            names = monitors()
+            if not names:
+                raise RuntimeError("No monitors in this Hyprland session")
+            now = captured_screens(objects, names)
+            watcher.screencast_ids = set().union(*now.values())
+            separate = read_json(CONFIG, {}).get("background", {}).get("perScreenWallpapers", False)
+            targets = set(now) if separate else ({""} if now else set())
+            # Sample every display before setFor changes the shared fallback.
+            current = {scr: current_for(scr) for scr in targets}
+            if separate and targets - previous.keys():
+                own = read_json(SCREENS_FILE, {})
+                for other in names:
+                    if other not in targets and other not in own:
+                        ipc_set_for(other, current_for(other))
+            for scr, old in current.items():
+                absent.pop(scr, None)
+                if not old:
+                    raise RuntimeError("Wallpaper not ready")
+                if old == MISA:
+                    continue
+                if scr not in previous:
+                    previous[scr] = old
+                    save_state(previous)
+                log("Switching", scr or "shared")
+                ipc_set_for(scr, MISA)
+            for scr in previous.keys() - targets:
+                t = time.monotonic()
+                if t - absent.setdefault(scr, t) < GONE_AFTER:
+                    delay = GONE_AFTER + .05
+                    continue
+                log("Restoring", scr or "shared")
+                ipc_set_for(scr, previous[scr])
+                if current_for(scr) != previous[scr]:
+                    delay = .6
+                    continue
+                del previous[scr], absent[scr]
+                save_state(previous)
+            if targets:
+                delay = delay or 3  # Recover missed removals and shell restarts.
+        except (OSError, ValueError, RuntimeError, subprocess.SubprocessError) as exc:
+            log("Retrying:", exc)
+            delay = 1
 
 
 if __name__ == "__main__":
