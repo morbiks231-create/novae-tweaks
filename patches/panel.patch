@@ -638,3 +638,36 @@
 +    autoHideSetting: SpectrumPrefs.autoHide
 +    shapeSetting: SpectrumPrefs.barShape
 +}
+--- a/modules/bar/popouts/Content.qml
++++ b/modules/bar/popouts/Content.qml
+@@ -15,10 +15,8 @@
+     readonly property Popout currentPopout: content.children.find(c => c.shouldBeActive) ?? null
+     readonly property Item current: currentPopout?.item ?? null
+ 
+-    readonly property var trayItemsToIndices: SystemTray.items.values.filter(i => i.status !== Status.Passive && !GlobalConfig.bar.tray.hiddenIcons.includes(i.id)).reduce((acc, item, i) => {
+-        acc[item.id] = i;
+-        return acc;
+-    }, {})
++    // Electron apps can share an id. Match the actual item in the bar's visible order.
++    readonly property var visibleTrayItems: SystemTray.items.values.filter(i => i.status !== Status.Passive && !GlobalConfig.bar.tray.hiddenIcons.includes(i.id))
+ 
+     implicitWidth: currentPopout ? currentPopout.implicitWidth + Tokens.padding.large * 2 : 0
+     implicitHeight: currentPopout ? currentPopout.implicitHeight + Tokens.padding.large * 2 : 0
+@@ -163,7 +161,7 @@
+ 
+         Repeater {
+             model: ScriptModel {
+-                values: SystemTray.items.values.filter(i => i.hasMenu && i.status !== Status.Passive && !GlobalConfig.bar.tray.hiddenIcons.includes(i.id))
++                values: root.visibleTrayItems.filter(i => i.hasMenu)
+             }
+ 
+             Popout {
+@@ -171,7 +169,7 @@
+ 
+                 required property SystemTrayItem modelData
+ 
+-                name: `traymenu${root.trayItemsToIndices[modelData.id]}`
++                name: `traymenu${root.visibleTrayItems.indexOf(modelData)}`
+                 sourceComponent: trayMenuComp
+ 
+                 Connections {
