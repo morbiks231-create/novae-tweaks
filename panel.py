@@ -10,7 +10,7 @@ parser.add_argument('destination', type=Path, help='new directory ending in cael
 dest = parser.parse_args().destination.absolute()
 base = Path('/etc/xdg/quickshell/caelestia')
 patch = Path(__file__).resolve().parent / 'patches/panel.patch'
-files = {'shell.qml', 'modules/bar/HBar.qml', 'modules/utilities/toasts/ToastItem.qml'}
+files = {'shell.qml'} | {line[6:] for line in patch.read_text().splitlines() if line.startswith('+++ b/')}
 
 def overlay(src, dst):
     for path in src.iterdir():

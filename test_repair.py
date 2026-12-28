@@ -51,8 +51,11 @@ def check(stock):
                 r.panel()
                 bar = r.PANEL/'modules/bar/HBar.qml'
                 shutil.copy(r.BASE/'modules/bar/HBar.qml', bar)
+                view = r.PANEL/"modules/background/widgets/SpectrumView.qml"
+                view.unlink()
                 r.panel()
                 assert 'titleCovered' in bar.read_text()
+                assert 'maskSource: clipShape' in view.read_text()
                 assert 'layoutNotice' in (r.PANEL/'modules/utilities/toasts/ToastItem.qml').read_text()
         print('Recovery checks passed')
 

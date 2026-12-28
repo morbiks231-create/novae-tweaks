@@ -25,13 +25,23 @@ Captured on the secondary display in a Russian-language session. The notificatio
 | [Session](home/.config/systemd/user) | Restart the shell on failure, wait for both outputs and use NVIDIA video decoding. |
 | [Desktop profile](home/.config/caelestia) | Bottom bar, desktop widgets, US/RU on Alt + Shift, pointer settings and application defaults. |
 
+## Desktop visualiser
+
+Open **Nexus → Panels → Widgets** and scroll to **Visualiser · Widget**. Play some music to see the preview respond as you adjust sensitivity, smoothing, density, colours and the response curve. Choose **Theme** to follow the desktop palette.
+
+Wave mode has a line switch. Bar modes let you choose rounded or square bars. All widget styles share these settings, independently of the full-width desktop equaliser. **Reset** restores just the widget defaults. The shell saves changes in `~/.config/caelestia/widget-spectrum.json`.
+
+<img src="media/widget-settings.png" width="480" alt="Desktop visualiser settings in Russian with a live waveform, sensitivity and smoothing sliders, and theme colours">
+
+Already using automatic recovery? Run `git pull --ff-only` in this checkout and repeat [step 4](#4--enable-recovery) with the same stock dotfiles to update the installed patch and recovery scripts.
+
 ## Automatic recovery
 
 The user timer checks the installation after login and roughly every two minutes. It runs locally without root access, a GitHub token or a network connection. It skips checks while pacman holds its database lock.
 
 - **Hyprland upgrade.** The builder fingerprints the binary, version header and plugin sources. It compiles in a temporary directory and replaces the cached library only after a successful build. A running session keeps its existing plugin. A fresh session loads the build matching its commit, subject to the plugin's own API check. Incompatible headers or API changes may require a source port. The normal close binding remains available if the plugin is missing.
 - **Dotfiles update.** A three-way merge restores the startup hook and shortcuts, retaining unrelated changes. A conflicting Lua edit stops that merge before writing. The original files are backed up under `~/.local/state/novae-tweaks/backups`.
-- **Shell update.** The timer regenerates the local QML overlay from the installed shell and restarts Caelestia when those files change. A failed patch leaves the previous overlay in place. The three managed files are shell.qml, HBar.qml and ToastItem.qml. Edit the patch to make persistent customisations.
+- **Shell update.** The timer regenerates the local QML overlay from the installed shell and restarts Caelestia when those files change. A failed patch leaves the previous overlay in place. The overlay manages `shell.qml` and the files listed in [panel.patch](patches/panel.patch), including the widget controls. Edit the patch to keep local changes across repairs.
 - **Wallpaper engine.** Native code must be in the build before installation. Keep the wallpaper patch as a local commit and update through **Nexus** using its merge-based updater. A conflicting upstream change requires manual resolution. Replacing the system shell from a package, resetting the checkout or using a fast-forward-only updater can bypass or block this step.
 - **Personal files.** Enabling recovery snapshots the local profile, plugin sources and installed helper files under `~/.local/share/novae-tweaks/saved`. Missing files are restored. Existing personal settings are left alone. Re-run enable.sh after deliberate profile changes to refresh the snapshot. Keep it private.
 

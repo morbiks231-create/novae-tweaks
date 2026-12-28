@@ -58,9 +58,11 @@ def hypr():
 
 
 def panel():
-    files = ('shell.qml','modules/bar/HBar.qml','modules/utilities/toasts/ToastItem.qml')
+    patch = (ROOT / 'patches/panel.patch').read_text().splitlines()
+    files = ['shell.qml'] + [line[6:] for line in patch if line.startswith('+++ b/')]
+    upstream = ['shell.qml'] + [line[6:] for line in patch if line.startswith('--- a/')]
     sha = hashlib.sha256((ROOT / 'patches/panel.patch').read_bytes())
-    for rel in files:
+    for rel in upstream:
         sha.update((BASE / rel).read_bytes())
     stamp = STATE / 'panel.sha256'
     if stamp.exists() and all((PANEL / rel).is_file() for rel in files):
@@ -81,12 +83,19 @@ def panel():
                     dst.parent.mkdir(parents=True, exist_ok=True)
                     dst.symlink_to(src.readlink())
                     changed = True
+            elif src.is_dir() and dst.is_symlink():
+                # A newly managed subtree used to link directly to the system shell.
+                if dst.readlink() != BASE / src.relative_to(stage):
+                    raise RuntimeError(f"Unexpected overlay link: {dst}")
+                dst.unlink()
+                dst.mkdir()
+                changed = True
             elif src.is_file() and (not dst.exists() or src.read_bytes() != dst.read_bytes()):
                 replace(src, dst)
                 changed = True
         sha = hashlib.sha256((ROOT / 'patches/panel.patch').read_bytes())
         for tree in (BASE, PANEL):
-            for rel in files:
+            for rel in (upstream if tree == BASE else files):
                 sha.update((tree / rel).read_bytes())
         if changed:
             sp.run(['systemctl','--user','try-restart','caelestia-shell.service'], check=True)

@@ -64,3 +64,577 @@
              }
  
              implicitWidth: implicitHeight
+--- a/modules/background/FloorEqualizer.qml
++++ b/modules/background/FloorEqualizer.qml
+@@ -65,6 +65,8 @@
+     readonly property string response: root.responseSetting
+     // The lock screen's equalizer element fills its own box, so it hands over the height instead of
+     // letting it follow the amplitude setting (modules/lock/canvas/elements/EqualizerElement.qml)
++    property real levelGain: 1
++    property bool mirrorBars: false
+     property real heightOverride: -1
+     // How tall the strip is: its share of the screen, scaled by the amplitude set in Nexus > Panels.
+     // Readonly, so nothing can leave it stuck at an old size when the amplitude changes
+@@ -180,7 +182,7 @@
+                 const raw = Math.min(1, Math.max(0, root.sample(values, i * stretch)));
+                 // Silence is judged on the raw level, so the response curve can't change when it hides
+                 loudest = Math.max(loudest, raw);
+-                next[i] = Math.min(1, Math.max(0, root.shape(raw)));
++                next[i] = Math.min(1, Math.max(0, root.shape(raw) * root.levelGain));
+             }
+             root.levels = next;
+
+@@ -238,7 +240,8 @@
+                 Rectangle {
+                     anchors.horizontalCenter: parent.horizontalCenter
+                     // Grown up from the floor, or down from the ceiling
+-                    anchors.bottom: root.ceiling ? undefined : parent.bottom
++                    anchors.verticalCenter: root.mirrorBars ? parent.verticalCenter : undefined
++                    anchors.bottom: root.mirrorBars || root.ceiling ? undefined : parent.bottom
+                     anchors.top: root.ceiling ? parent.top : undefined
+                     width: parent.width
+                     // A 2px floor keeps the row visible in a quiet room instead of collapsing
+--- /dev/null
++++ b/modules/background/widgets/SpectrumPrefs.qml
+@@ -0,0 +1,45 @@
++pragma Singleton
++import QtQuick
++import Quickshell
++import Quickshell.Io
++import qs.utils
++
++Singleton {
++    id: root
++    property var data: ({})
++    readonly property real gain: Math.max(0.5, Math.min(3, data.gain ?? 1))
++    readonly property real smoothness: Math.max(0, Math.min(2, data.smoothness ?? 1))
++    readonly property int bars: data.bars ?? 0
++    readonly property string response: data.response ?? "linear"
++    readonly property string colour: data.colour ?? "theme"
++    readonly property string barShape: data.barShape ?? "rounded"
++    readonly property bool line: data.line ?? false
++    readonly property bool autoHide: data.autoHide ?? false
++
++    function change(key: string, value: var): void {
++        const next = key ? Object.assign({}, data) : {};
++        if (key) next[key] = value;
++        data = next;
++        save.restart();
++    }
++
++    Timer {
++        id: save
++        interval: 150
++        onTriggered: store.setText(JSON.stringify(root.data, null, 2))
++    }
++
++    FileView {
++        id: store
++        path: Paths.config + "/widget-spectrum.json"
++        blockLoading: true
++        printErrors: false
++        onLoaded: {
++            try {
++                const saved = JSON.parse(text());
++                if (saved && typeof saved === "object")
++                    root.data = saved;
++            } catch (err) { console.warn("Invalid widget spectrum settings", err); }
++        }
++    }
++}
+--- /dev/null
++++ b/modules/background/widgets/SpectrumView.qml
+@@ -0,0 +1,41 @@
++pragma ComponentBehavior: Bound
++
++import QtQuick
++import Caelestia.Config
++import qs.components
++import Caelestia.Scheme
++import qs.components.effects
++import qs.services
++
++Item {
++    id: root
++
++    required property string variant
++    property alias active: plot.active
++
++    Rectangle {
++        id: clipShape
++        anchors.fill: parent
++        radius: Tokens.rounding.medium
++        layer.enabled: plot.layer.enabled
++        visible: false
++    }
++
++    Loader {
++        id: plot
++        anchors.fill: parent
++        sourceComponent: root.variant === "wide" ? wide : spectrum
++        layer.enabled: active && root.variant === "wave" && !SpectrumPrefs.line
++        layer.effect: Mask { maskSource: clipShape }
++    }
++
++    Component {
++        id: spectrum
++        WidgetSpectrum { variant: root.variant }
++    }
++
++    Component {
++        id: wide
++        VisualiserWide {}
++    }
++}
+--- a/modules/background/widgets/VisualiserCard.qml
++++ b/modules/background/widgets/VisualiserCard.qml
+@@ -2,180 +2,21 @@
+
+ import QtQuick
+ import QtQuick.Layouts
+-import Quickshell
+-import Quickshell.Io
+-import Quickshell.Services.UPower
+-import Caelestia.Components
+-import Caelestia.Config
+ import Caelestia.I18n
+-import Caelestia.Models
+-import Caelestia.Scheme
+-import Caelestia.Services
+-import qs.components
+-import qs.components.controls
+-import qs.components.effects
+-import qs.services
+-import qs.utils
+ import qs.modules.background
+-import qs.modules.dashboard.media
+-import qs.modules.launcher.services
+
+ // --- Visualiser: the same spectrum the background and the notch draw, on a card ---
+ WidgetCard {
+     id: visualiser
+
+-    readonly property int barCount: Math.max(1, GlobalConfig.services.visualiserBars)
+-    // The mirrored variant draws the spectrum centred on the middle of the card and reflected above
+-    // and below that line, the same way the notch's now-playing pill draws it, rather than growing
+-    // from the bottom edge
+-    readonly property bool mirrored: visualiser.variant === "mirror"
+-    // The wide styles (VisualiserWide.qml, VisualiserWave.qml) draw the whole card without the header: on
+-    // a card four cells tall the spectrum wants all the height it can get
+-    readonly property string style: ["wide", "wave"].includes(visualiser.variant) ? visualiser.variant : ""
+-    // Levels are sampled from cava at the shared decorative rate instead of bound straight to
+-    // it, so a burst of analyser updates can't rebuild the whole row
+-    property var levels: []
++    readonly property bool hasHeader: !["wide", "wave"].includes(variant)
++    title: hasHeader ? Tr.tr("Visualiser") : ""
++    icon: hasHeader ? "graphic_eq" : ""
+
+-    // The gap between bars, as a share of the room each one has. A token-sized gap is right for the
+-    // wallpaper, which has the whole screen to spread across, but on a card it leaves 60 bars a
+-    // fraction of a pixel wide; taking a share of the slot instead keeps them as chunky here as
+-    // they are on the wallpaper. Both styles below use it, so they come out the same thickness
+-    function barGap(available: real): real {
+-        if (visualiser.barCount <= 1)
+-            return 0;
+-        return Math.max(0.5, available / visualiser.barCount * 0.28);
+-    }
+-
+-    title: visualiser.style === "" ? Tr.tr("Visualiser") : ""
+-    icon: visualiser.style === "" ? "graphic_eq" : ""
+-
+-    // Cava, and the PipeWire capture behind it, only runs while something references it
+-    ServiceRef {
+-        service: PowerSaving.pauseVisualisers ? null : Audio.cava
+-    }
+-
+-    Timer {
+-        // The row of rectangles rebinds every bar on each new set of levels, so it is fed at the shared
+-        // decorative rate. The painted bars smooth themselves, and holding each reading for two or three
+-        // frames made the mirrored variant step at the analyser's rate under an easing that runs every
+-        // frame: the bars visibly ticked rather than flowed, next to a row that moved continuously
+-        interval: visualiser.mirrored || visualiser.style === "wide" ? 16 : PowerSaving.frameMs
+-        repeat: true
+-        triggeredOnStart: true
+-        running: visualiser.visible && !PowerSaving.pauseVisualisers
+-
+-        onTriggered: {
+-            const values = Audio.cava.values;
+-            // A little floor in the mirrored variant as well, so a quiet room leaves a line on the
+-            // middle of the card rather than nothing at all (the row below has its own 2px floor)
+-            const floor = visualiser.mirrored ? 0.02 : 0;
+-            const next = new Array(visualiser.barCount);
+-            for (let i = 0; i < visualiser.barCount; i++)
+-                next[i] = Math.min(1, Math.max(floor, values[i] ?? 0));
+-            visualiser.levels = next;
+-        }
+-    }
+-
+-    Item {
+-        id: plot
+-
++    SpectrumView {
+         Layout.fillWidth: true
+         Layout.fillHeight: true
+         Layout.minimumHeight: 80
+-        visible: visualiser.style === ""
+-
+-        // The mirrored variant is the shell's own painted spectrum (see
+-        // plugin/src/Caelestia/Components/visualiserbars.hpp), told to centre on the middle line and
+-        // reflect each bar above and below it
+-        VisualiserBars {
+-            id: bars
+-
+-            anchors.fill: parent
+-            visible: visualiser.mirrored
+-
+-            mirrored: true
+-            singleRow: true
+-            values: visualiser.levels
+-            // Solid primary, the same colour the row below and the wallpaper draw with: the gradient
+-            // this used to carry (primary at the tips, inversePrimary along the middle line) read as
+-            // washed out here, where most of a bar sits close to that middle line
+-            primaryColor: Colours.palette.primary
+-            secondaryColor: Colours.palette.primary
+-            rounding: Tokens.rounding.small
+-            spacing: visualiser.barGap(plot.width)
+-            animationDuration: Tokens.anim.durations.normal
+-        }
+-
+-        // The painted bars ease towards their latest levels themselves, so they have to be stepped
+-        // every frame. The row below does the same job through Behavior, which the scene graph drives
+-        // on its own; stepping these from the sampling timer instead made the mirrored variant run at
+-        // the analyser's rate rather than the screen's, which read as noticeably choppier. While the
+-        // bars are at rest advance() returns straight away and requests no repaint, so a quiet card
+-        // costs nothing beyond the tick
+-        FrameAnimation {
+-            running: visualiser.mirrored && visualiser.visible && !bars.settled
+-            onTriggered: bars.advance(frameTime)
+-        }
+-
+-        RowLayout {
+-            anchors.fill: parent
+-            visible: !visualiser.mirrored
+-            spacing: visualiser.barGap(plot.width)
+-
+-            Repeater {
+-                model: visualiser.barCount
+-
+-                Item {
+-                    required property int index
+-
+-                    Layout.fillWidth: true
+-                    Layout.fillHeight: true
+-
+-                    // A bar grows up from the bottom of its own slot; the 2px floor keeps the
+-                    // row visible while the room is quiet instead of collapsing to nothing
+-                    StyledRect {
+-                        anchors.horizontalCenter: parent.horizontalCenter
+-                        anchors.bottom: parent.bottom
+-                        width: parent.width
+-                        height: Math.max(2, parent.height * (visualiser.levels[index] ?? 0))
+-                        radius: Math.min(width / 2, height / 2)
+-                        color: Colours.palette.primary
+-
+-                        Behavior on height {
+-                            Anim {
+-                                type: Anim.FastSpatial
+-                            }
+-                        }
+-                    }
+-                }
+-            }
+-        }
+-    }
+-
+-    Loader {
+-        Layout.fillWidth: true
+-        Layout.fillHeight: true
+-        active: visualiser.style !== ""
+-        visible: active
+-
+-        sourceComponent: visualiser.style === "wide" ? wideStyle : waveStyle
+-    }
+-
+-    Component {
+-        id: wideStyle
+-
+-        VisualiserWide {
+-            levels: visualiser.levels
+-            barCount: visualiser.barCount
+-        }
+-    }
+-
+-    Component {
+-        id: waveStyle
+-
+-        VisualiserWave {
+-            levels: visualiser.levels
+-            barCount: visualiser.barCount
+-        }
++        variant: visualiser.variant
+     }
+ }
+--- a/modules/background/widgets/VisualiserWide.qml
++++ b/modules/background/widgets/VisualiserWide.qml
+@@ -1,22 +1,15 @@
+ pragma ComponentBehavior: Bound
+
+ import QtQuick
+-import Caelestia.Components
+-import Caelestia.Config
+ import Caelestia.Scheme
+ import qs.components
+ import qs.components.effects
+-import qs.services
+
+ // The visualiser's wide style: the spectrum standing on a floor line, with a faint reflection of it in
+ // the floor. On a card this wide the bars have room to be bars, and the reflection is what keeps the
+ // lower edge from reading as a chart's axis
+ Item {
+     id: root
+-
+-    required property var levels
+-    required property int barCount
+-
+     // How much of the height the reflection takes under the floor line
+     readonly property real floorShare: 0.24
+
+@@ -31,26 +24,9 @@
+         anchors.top: parent.top
+         height: Math.round(parent.height * (1 - root.floorShare))
+
+-        // The shell's own painted spectrum (plugin/src/Caelestia/Components/visualiserbars.hpp), as a single
+-        // row rising from the floor, primary at the tips running into tertiary at the foot
+-        VisualiserBars {
+-            id: bars
+-
++        WidgetSpectrum {
+             anchors.fill: parent
+-            singleRow: true
+-            values: root.levels
+-            primaryColor: Colours.palette.primary
+-            secondaryColor: Colours.palette.tertiary
+-            rounding: Tokens.rounding.small
+-            spacing: root.barCount > 1 ? Math.max(1, stage.width / root.barCount * 0.3) : 0
+-            animationDuration: Tokens.anim.durations.normal
+-        }
+-
+-        // Stepped every frame while the bars are easing, the same as the mirrored style; at rest
+-        // advance() returns at once and asks for no repaint
+-        FrameAnimation {
+-            running: root.visible && !bars.settled
+-            onTriggered: bars.advance(frameTime)
++            variant: "wide"
+         }
+     }
+
+--- a/modules/nexus/pages/panels/WidgetsPanel.qml
++++ b/modules/nexus/pages/panels/WidgetsPanel.qml
+@@ -9,6 +9,7 @@
+ import qs.components.controls
+ import qs.components.filedialog
+ import qs.services
++import qs.modules.background.widgets
+ import qs.utils
+ import qs.modules.nexus.common
+
+@@ -37,6 +38,56 @@
+             text: Tr.tr("Transparent")
+         }
+     ]
++
++    readonly property list<string> eqShapes: ["rounded", "square"]
++    readonly property list<MenuItem> eqShapeItems: [
++        MenuItem {
++            text: Tr.trCtx("Rounded", "equalizer bar shape")
++            icon: "rounded_corner"
++        },
++        MenuItem {
++            text: Tr.trCtx("Square", "equalizer bar shape")
++            icon: "crop_square"
++        }
++    ]
++
++    readonly property list<string> eqColours: ["theme", "gradient", "chroma"]
++    readonly property list<MenuItem> eqColourItems: [
++        MenuItem {
++            text: Tr.trCtx("Theme", "equalizer colours")
++            icon: "palette"
++        },
++        MenuItem {
++            text: Tr.trCtx("Gradient", "equalizer colours")
++            icon: "gradient"
++        },
++        MenuItem {
++            text: Tr.trCtx("Chroma", "equalizer colours")
++            icon: "looks"
++        }
++    ]
++
++    readonly property list<string> eqResponses: ["linear", "log", "sqrt", "exp"]
++    readonly property list<MenuItem> eqResponseItems: [
++        MenuItem {
++            text: Tr.trCtx("Linear", "equalizer response")
++            icon: "trending_flat"
++        },
++        MenuItem {
++            text: Tr.trCtx("Logarithmic", "equalizer response")
++            icon: "query_stats"
++        },
++        MenuItem {
++            text: Tr.trCtx("Square root", "equalizer response")
++            icon: "show_chart"
++        },
++        MenuItem {
++            text: Tr.trCtx("Exponential", "equalizer response")
++            icon: "trending_up"
++        }
++    ]
++
++    readonly property string spectrumType: widgetsConfig.entries.values.find(e => e.id === "visualiser")?.type || "wave"
+
+     title: Tr.tr("Widgets")
+     isSubPage: true
+@@ -146,6 +197,121 @@
+         }
+
+         SectionHeader {
++            text: Tr.tr("Visualiser") + " · " + Tr.tr("Widget")
++        }
++
++        ConnectedRect {
++            Layout.fillWidth: true
++            implicitHeight: 96 + Tokens.padding.large * 2
++            first: true
++            last: true
++
++            SpectrumView {
++                anchors.fill: parent
++                anchors.margins: Tokens.padding.large
++                active: root.visible
++                variant: root.spectrumType
++            }
++        }
++
++        SliderRow {
++            Layout.topMargin: Tokens.spacing.small
++            first: true
++            icon: "height"
++            // SEARCH: gain height size tall equalizer equaliser
++            label: Tr.tr("Sensitivity")
++            valueLabel: `${Math.round((SpectrumPrefs.gain ?? 1) * 100)}%`
++            value: SpectrumPrefs.gain ?? 1
++            from: 0.5
++            to: 3
++            stepSize: 0.1
++            onMoved: v => SpectrumPrefs.change("gain", Math.round(v * 10) / 10)
++        }
++
++        SliderRow {
++            last: true
++            icon: "airwave"
++            // SEARCH: smoothness smooth smoothing responsive snappy speed equalizer equaliser
++            label: Tr.tr("Visualizer smoothness")
++            valueLabel: `${Math.round((SpectrumPrefs.smoothness ?? 1) * 100)}%`
++            value: SpectrumPrefs.smoothness ?? 1
++            from: 0
++            to: 2
++            stepSize: 0.1
++            onMoved: v => SpectrumPrefs.change("smoothness", Math.round(v * 10) / 10)
++        }
++
++        StepperRow {
++            Layout.topMargin: Tokens.spacing.small
++            first: true
++            // TRANSLATORS: bars of a spectrum analyser, not the taskbar
++            // SEARCH: density resolution bars count detail equalizer equaliser
++            label: Tr.tr("Visualizer density")
++            value: (SpectrumPrefs.bars ?? 0) > 0 ? SpectrumPrefs.bars : GlobalConfig.services.visualiserBars
++            from: 16
++            to: 240
++            stepSize: 8
++            onMoved: v => SpectrumPrefs.change("bars", v)
++        }
++
++        SelectRow {
++            visible: root.spectrumType !== "wave"
++            // SEARCH: square rounded round corners bar shape equalizer equaliser
++            label: Tr.tr("Bar shape")
++            subtext: Tr.tr("Rounded pills or square blocks")
++            menuOnTop: true
++            fallbackIcon: "rounded_corner"
++            menuItems: root.eqShapeItems
++            active: root.eqShapeItems[Math.max(0, root.eqShapes.indexOf(SpectrumPrefs.barShape ?? "rounded"))]
++            onSelected: item => SpectrumPrefs.change("barShape", root.eqShapes[root.eqShapeItems.indexOf(item)])
++        }
++
++        SelectRow {
++            // SEARCH: colour color chroma rainbow gradient hue rgb equalizer equaliser
++            label: Tr.tr("Visualizer colours")
++            menuOnTop: true
++            fallbackIcon: "palette"
++            menuItems: root.eqColourItems
++            active: root.eqColourItems[Math.max(0, root.eqColours.indexOf(SpectrumPrefs.colour ?? "theme"))]
++            onSelected: item => SpectrumPrefs.change("colour", root.eqColours[root.eqColourItems.indexOf(item)])
++        }
++
++        SelectRow {
++            last: true
++            // SEARCH: algorithm logarithmic log linear exponential response curve decibel equalizer equaliser
++            label: Tr.tr("Visualizer response")
++            menuOnTop: true
++            fallbackIcon: "query_stats"
++            menuItems: root.eqResponseItems
++            active: root.eqResponseItems[Math.max(0, root.eqResponses.indexOf(SpectrumPrefs.response ?? "linear"))]
++            onSelected: item => SpectrumPrefs.change("response", root.eqResponses[root.eqResponseItems.indexOf(item)])
++        }
++
++        ToggleRow {
++            Layout.topMargin: Tokens.spacing.small
++            first: true
++            visible: root.spectrumType === "wave"
++            text: Tr.trCtx("Line", "equalizer style")
++            checked: SpectrumPrefs.line
++            onToggled: SpectrumPrefs.change("line", checked)
++        }
++
++        ToggleRow {
++            first: root.spectrumType !== "wave"
++            Layout.topMargin: first ? Tokens.spacing.small : 0
++            text: Tr.tr("Hide when silent")
++            checked: SpectrumPrefs.autoHide
++            onToggled: SpectrumPrefs.change("autoHide", checked)
++        }
++
++        RowButton {
++            last: true
++            icon: "restart_alt"
++            text: Tr.tr("Reset")
++            onClicked: SpectrumPrefs.change("", null)
++        }
++
++        SectionHeader {
+             text: Tr.tr("Widget settings")
+         }
+
+--- /dev/null
++++ b/modules/background/widgets/WidgetSpectrum.qml
+@@ -0,0 +1,18 @@
++import QtQuick
++import qs.modules.background
++
++FloorEqualizer {
++    property string variant: "default"
++    heightOverride: 90
++    positionSetting: "floor"
++    styleSetting: variant === "wave" ? (SpectrumPrefs.line ? "line" : "wave") : "bars"
++    mirrorBars: variant === "mirror"
++    levelGain: SpectrumPrefs.gain
++    amplitudeSetting: 1
++    colourSetting: SpectrumPrefs.colour
++    barsSetting: SpectrumPrefs.bars
++    smoothnessSetting: SpectrumPrefs.smoothness
++    responseSetting: SpectrumPrefs.response
++    autoHideSetting: SpectrumPrefs.autoHide
++    shapeSetting: SpectrumPrefs.barShape
++}
