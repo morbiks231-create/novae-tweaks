@@ -1,0 +1,9 @@
+[Unit]
+Description=Restore Novae overrides and build GlitchClose for installed Hyprland
+After=caelestia-shell.service
+[Service]
+Type=oneshot
+ExecStart=/usr/bin/python3 %h/.local/share/novae-tweaks/repair.py
+TimeoutStartSec=5min
+Nice=10
+UMask=0077

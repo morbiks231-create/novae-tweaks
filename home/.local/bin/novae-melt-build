@@ -1,0 +1,29 @@
+#!/usr/bin/env bash
+set -euo pipefail
+src="$HOME/.local/src/3LA-Plugins/3LA-GlitchClose"
+header=/usr/include/hyprland/src/version.h
+commit=$(awk '/^#define GIT_COMMIT_HASH /{gsub(/"/,"",$3);print $3}' "$header")
+[[ $commit =~ ^[a-f0-9]{40}$ ]] || { echo "Missing Hyprland header revision" >&2; exit 1; }
+dir="$HOME/.cache/novae-tweaks/$commit"
+mkdir -p "$dir"
+exec 9>"$dir/build.lock"
+flock 9
+cd "$src"
+fingerprint() {
+    sha256sum *.cpp *.hpp Makefile "$header" /usr/bin/Hyprland | sha256sum | cut -d' ' -f1
+}
+key=$(fingerprint)
+so="$dir/3LA-GlitchClose.so"
+if [[ ! -s $so || ! -f "$dir/key" || $(cat "$dir/key") != "$key" ]]; then
+    tmp=$(mktemp -d "$dir/build.XXXXXX")
+    trap 'rm -rf "$tmp"' EXIT
+    cp *.cpp *.hpp "$tmp/"
+    echo "Building GlitchClose for $commit" >&2
+    (cd "$tmp"; g++ -shared -fPIC -fno-gnu-unique -std=c++26 -O2 \
+        $(pkg-config --cflags pixman-1 libdrm hyprland) main.cpp GlitchCloseEffect.cpp -o plugin.so
+        strip --strip-unneeded plugin.so)
+    [[ $key == "$(fingerprint)" ]] || { echo "Sources changed during build" >&2; exit 1; }
+    mv "$tmp/plugin.so" "$so"
+    echo "$key" >"$dir/key"
+fi
+printf '%s\n' "$so"

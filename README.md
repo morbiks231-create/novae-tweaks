@@ -1,51 +1,68 @@
 # Novae Tweaks
 
-Личный профиль **morbiks231-create** для Novae, Hyprland и Caelestia. Патчи применяются к конкретным версиям исходников. Сборка выполняется локально. Личные обои, история, координаты погоды, ключи, журналы и готовые библиотеки в Git не входят.
+**A personal Hyprland desktop built on [Novae](https://github.com/novae-dots/shell).** Close a window and its pixels stretch into threads of colour. The last strands pick up the wallpaper accent before the next tile moves in.
 
-## Состав
+![Novae Tweaks lettering dissolving through the GlitchClose fragment shader](media/novae.gif)
 
-| Файл | Что меняется |
+*The actual fragment shader, rendered in slow motion. On the desktop the effect takes 580 ms.*
+
+[Install](#install) · [Automatic recovery](#automatic-recovery) · [Hardware notes](#hardware-notes) · [Troubleshooting](#troubleshooting) · [Rollback](#rollback)
+
+## On the desktop
+
+| Now playing | Keyboard layout |
+| :--- | :--- |
+| ![Before, during and after the media title appears on the bottom bar](media/panel-check.png) | ![Translucent English layout notification on a dark desktop](media/layout-check.png) |
+| The active title yields its slot to the player and returns when the track banner closes. | The toast uses the current theme's surface colour. Only the background is translucent. |
+
+Captured on the secondary display in a Russian-language session. The notification was triggered through Caelestia IPC.
+
+| Component | Behaviour |
 | --- | --- |
-| [panel.patch](patches/panel.patch) | При появлении плеера скрывается заголовок окна. Уведомление клавиатуры получает прозрачный фон из палитры оболочки. |
-| [melt.patch](patches/melt.patch) | Super + Q запускает распад снимка окна за 580 мс. Тайлы перестраиваются после анимации. Потёки переходят в цвет активной рамки. |
-| [hypr.patch](patches/hypr.patch) | Запуск плагина и оболочки, горячие клавиши перезапуска и восстановление обычного закрытия при отсутствии плагина. |
-| [wallpapers.patch](patches/wallpapers.patch) | Fit, Crop и Stretch для отдельных обоев, изменения кэша и обработки текстур, приостановка ротации при работе CaptureGuard. |
-| [home](home) | Нижняя панель, виджеты, прозрачность, русская локализация, US/RU по Alt + Shift, ввод, запуск через systemd, обработка DP-1, Qt Quick для разных частот и аппаратное декодирование NVIDIA. |
-| [optional](optional) | Замена обоев при захвате и отдельный supervisor Hyprland. Подключаются вручную. |
+| [GlitchClose](patches/melt.patch) | **Super + Q** holds the tile, distorts its snapshot and breaks it into staggered vertical fragments. The window's own close button can bypass the effect. Save prompts wait for the animation. |
+| [Wallpaper controls](patches/wallpapers.patch) | Remember Fit, Crop or Stretch per file. Adjust texture caching and suspend rotation while CaptureGuard is active. |
+| [Bar and toasts](patches/panel.patch) | Screen-specific title visibility and a keyboard toast that follows the palette. |
+| [Session](home/.config/systemd/user) | Restart the shell on failure, wait for both outputs and use NVIDIA video decoding. |
+| [Desktop profile](home/.config/caelestia) | Bottom bar, desktop widgets, US/RU on Alt + Shift, pointer settings and application defaults. |
 
-## Совместимость
+## Automatic recovery
 
-Проверенная система использует Arch Linux, Wayland, NVIDIA, Qt 6, Quickshell и Hyprland **0.57.2** с коммитом `11cbc6c577b84ffb1edf4df3fc5b6128c3ae6947`. Плагин привязан к ABI. При другом коммите сборка и автозагрузка плагина блокируются. Пересборка после обновления требует проверки API и правки обеих проверок версии в prepare.sh и novae-melt-start.
+The user timer checks the installation after login and roughly every two minutes. It runs locally without root access, a GitHub token or a network connection. It skips checks while pacman holds its database lock.
 
-Базовые проекты и их лицензии доступны по ссылкам. В этом репозитории лежат изменения к ним.
+- **Hyprland upgrade.** The builder fingerprints the binary, version header and plugin sources. It compiles in a temporary directory and replaces the cached library only after a successful build. A running session keeps its existing plugin. A fresh session loads the build matching its commit, subject to the plugin's own API check. Incompatible headers or API changes may require a source port. The normal close binding remains available if the plugin is missing.
+- **Dotfiles update.** A three-way merge restores the startup hook and shortcuts, retaining unrelated changes. A conflicting Lua edit stops that merge before writing. The original files are backed up under `~/.local/state/novae-tweaks/backups`.
+- **Shell update.** The timer regenerates the local QML overlay from the installed shell and restarts Caelestia when those files change. A failed patch leaves the previous overlay in place. The three managed files are shell.qml, HBar.qml and ToastItem.qml. Edit the patch to make persistent customisations.
+- **Wallpaper engine.** Native code must be in the build before installation. Keep the wallpaper patch as a local commit and update through **Nexus** using its merge-based updater. A conflicting upstream change requires manual resolution. Replacing the system shell from a package, resetting the checkout or using a fast-forward-only updater can bypass or block this step.
+- **Personal files.** Enabling recovery snapshots the local profile, plugin sources and installed helper files under `~/.local/share/novae-tweaks/saved`. Missing files are restored. Existing personal settings are left alone. Re-run enable.sh after deliberate profile changes to refresh the snapshot. Keep it private.
 
-- [Novae Shell](https://github.com/novae-dots/shell/tree/80693f8a3012fd6c71a263655d4168ba18c9b407)
-- [Novae Dotfiles](https://github.com/novae-dots/dotfiles/tree/10a1334eb36ecf858ea56f0095ff96980646e591)
-- [3LA-Plugins](https://github.com/ne0tt/3LA-Plugins/tree/3374a4638d0e3f9d1406f7f45fffc61207f6b266)
+## Install
 
-## Установка
+> **Hardware-specific profile.** Tested on Arch-based Linux with Hyprland 0.57.2, Quickshell, Qt 6, Wayland and NVIDIA. Read [hardware notes](#hardware-notes) before applying the profile. Back up your system before replacing the system shell.
 
-Сначала установите базовую среду из Novae Dotfiles указанной версии, включая CLI, зависимости сборки и совместимый Quickshell. Понадобятся git, patch, bash, Python 3.10+, jq, make, CMake, Ninja, GCC с C++26, pkg-config, Qt6Gui, заголовки Hyprland, pixman и libdrm. Для приложений профиля нужны Zen Browser из Flatpak, Dolphin, GNOME Text Editor и Resources. Их можно заменить в hypr-vars.lua и config.json.
+Install the matching Novae dotfiles, CLI and shell dependencies first. You also need Git, Bash, Python 3.10+, patch, jq, flock, systemd, make, CMake, Ninja, GCC with C++26, pkg-config, Qt6Gui, Hyprland development headers, pixman and libdrm.
 
-### 1. Подготовка
+### 1 · Stage a clean build
 
-Запускайте от обычного пользователя. Команды рассчитаны на Bash. Укажите новый каталог для каждой сборки.
+Run these commands as your normal user. The three upstream revisions are pinned in [prepare.sh](prepare.sh). The script builds the plugin, Qt timing helper and optional supervisor. It leaves your live profile untouched.
 
 ```bash
-gh repo clone morbiks231-create/novae-tweaks
+git clone https://github.com/morbiks231-create/novae-tweaks.git
 cd novae-tweaks
 stage="$HOME/novae-build-$(date +%Y%m%d-%H%M%S)"
 ./prepare.sh "$stage"
 echo "$stage"
 ```
 
-Скрипт получает три закреплённые ревизии, применяет патчи и собирает 3LA-GlitchClose, библиотеку Qt и supervisor. Для локальных Git-репозиториев можно задать SHELL_SRC, DOTS_SRC и PLUGIN_SRC. Сохраните путь stage для следующих шагов.
+Keep the printed path. Local Git mirrors can be supplied through SHELL_SRC, DOTS_SRC and PLUGIN_SRC. The tested baseline is [Novae Shell](https://github.com/novae-dots/shell/tree/80693f8a3012fd6c71a263655d4168ba18c9b407), [Novae Dotfiles](https://github.com/novae-dots/dotfiles/tree/10a1334eb36ecf858ea56f0095ff96980646e591) and [3LA-Plugins](https://github.com/ne0tt/3LA-Plugins/tree/3374a4638d0e3f9d1406f7f45fffc61207f6b266).
 
-### 2. Установка системной оболочки с правками обоев
+### 2 · Install the patched shell
 
-Если эта версия с патчем обоев уже установлена, пропустите сборку. Установка меняет системные файлы. Перед ней сделайте снимок системы или сохраните прежнюю сборку для отката. Выполняйте из каталога novae-tweaks.
+Keep this checkout for Nexus. Set the Git identity for this checkout if you have no global identity. The commit stays local.
 
 ```bash
+git -C "$stage/shell" add -u
+git -C "$stage/shell" add services/WallpaperFill.qml
+git -C "$stage/shell" commit -m "Keep wallpaper controls and CaptureGuard integration"
 cmake -S "$stage/shell" -B "$stage/shell/build" -G Ninja \
   -DCMAKE_BUILD_TYPE=Release -DCMAKE_INSTALL_PREFIX=/ -DDISTRIBUTOR=novae
 cmake --build "$stage/shell/build" --parallel 4
@@ -53,15 +70,15 @@ sudo cmake --install "$stage/shell/build"
 python3 panel.py "$stage/profile/.config/quickshell/caelestia"
 ```
 
-Команда panel.py нужна даже при пропуске сборки. Она создаёт пользовательскую копию точки входа и двух компонентов. Остальные файлы подключены ссылками на /etc/xdg/quickshell/caelestia. При конфликте патча проверьте версию установленной оболочки.
+The panel script links unchanged modules to /etc/xdg/quickshell/caelestia. If you already have the matching patched shell, run just the panel command and keep your current shell checkout.
 
-### 3. Настройка оборудования
+### Hardware notes
 
-Проверьте `hyprctl monitors` до выхода. Профиль рассчитан на **DP-1 1920×1080 144 Гц и HDMI-A-1 справа**. При старте DP-1 временно выключается и включается для обхода ошибки NVIDIA. На другом оборудовании адаптируйте файлы в stage/profile до установки. В частности, проверьте .config/caelestia/hypr-user.lua, .local/bin/qs, .local/bin/caelestia-shell-run и .config/systemd/user/caelestia-shell.service.d/hwdec.conf. Настройки клавиш, программ, прозрачности и таймеров сна находятся в каталоге .config/caelestia.
+Run `hyprctl monitors` before logging out. The supplied profile cycles **DP-1 at 1920×1080, 144 Hz** during login to work around an NVIDIA modeset problem. HDMI-A-1 sits to the right. On different hardware adjust the staged hypr-user.lua, qs and caelestia-shell-run scripts and the hwdec.conf drop-in before installing. Review the idle and suspend timers in shell.json. The app defaults use Zen Browser via Flatpak, Dolphin, GNOME Text Editor and Resources.
 
-### 4. Применение профиля
+### 3 · Apply from a TTY
 
-Выйдите из Hyprland. Войдите в TTY своим пользователем, перейдите в каталог клона и снова задайте stage равным пути из шага 1. Скрипт заменяет файлы из списка paths в profile.py, включая настройки оболочки и каталог пользовательской копии Quickshell целиком. Сначала он создаёт резервную копию. Храните её вне репозитория.
+Log out of Hyprland. In a TTY, sign in as your user, return to this repository and set stage to the path from step 1. Review the managed paths in [profile.py](profile.py). Installation backs them up first, including the entire local Quickshell overlay. Keep the backup outside this repository.
 
 ```bash
 backup="$HOME/novae-backup-$(date +%Y%m%d-%H%M%S)"
@@ -71,40 +88,57 @@ systemctl --user daemon-reload
 systemctl --user enable caelestia-shell.service
 ```
 
-После входа проверьте приоритет ~/.local/bin в PATH, выберите обои и настройте погоду. Папки с личной медиатекой не переносятся.
+After logging in, set the Nexus repository path to the absolute path of your patched shell checkout. Choose your own wallpaper and weather location. Ensure ~/.local/bin is on your PATH. The desktop locale is independent of this guide.
 
-## Проверка после входа и перезагрузки
+### 4 · Enable recovery
 
-Выполните `./check.sh` из терминала Hyprland. Скрипт проверяет службу, путь активной оболочки, ссылки, обе правки QML, автозапуск и параметры загруженного плагина. Последней командой выводятся предупреждения Hyprland, их нужно просмотреть отдельно. На исходной системе есть прежнее предупреждение о дублирующемся жесте четырьмя пальцами вниз.
+From the repository in a running Hyprland session, point the installer to the **unmodified** dotfiles from step 1. Existing installations can use ~/novae-dotfiles/hypr if it matches the pinned baseline.
 
-1. Откройте два тестовых окна на пустом рабочем столе. Нажмите Super + Q. Второе окно должно расшириться после распада первого. Кнопка закрытия приложения может обойти эффект. Диалог сохранения появится с задержкой анимации.
-2. При смене трека проверьте, что название окна возвращается после исчезновения плеера. Нажмите Alt + Shift. Прозрачность уведомления зависит от доступности размытия и настроек темы.
-3. Перезапустите оболочку через `systemctl --user restart caelestia-shell.service` и повторите проверку. Для диагностики используйте `journalctl --user -u caelestia-shell.service -b`, `hyprctl plugin list` и `hyprctl configerrors`.
+```bash
+./enable.sh "$stage/stock/hypr"
+./check.sh
+systemctl --user list-timers novae-repair.timer
+```
 
-При обновлении Novae сравните новые файлы с патчами. Обновление dotfiles может перезаписать execs.lua и keybinds.lua. Для обновления локальной копии заново выполните panel.py в новый каталог и сравните его с текущим. При обновлении Qt проверьте совместимость qsg_fix.cpp с новой версией.
+## Troubleshooting
 
-## Дополнительные модули
+```bash
+systemctl --user start novae-repair.service
+journalctl --user -u novae-repair.service -b -n 40
+hyprctl plugin list
+hyprctl configerrors
+python3 test_repair.py "$stage/stock/hypr"
+```
 
-**CaptureGuard** использует PipeWire, pw-mon и pw-dump. Укажите существующий локальный файл обоев в формате systemd EnvironmentFile, без подстановки переменных.
+The test uses disposable directories for a reset, unrelated upstream edits, a conflicting keybinding and QML recovery. Check the shell journal if a module was renamed. After a Qt upgrade, check the timing helper against the new Qt ABI. A newly installed Hyprland build is picked up at the next matching login.
+
+## Optional tools
+
+**CaptureGuard** uses pw-mon and pw-dump. Supply an existing local image or video and keep the environment file private. Capture detection has latency and cannot guarantee that a frame stays hidden.
 
 ```bash
 install -Dm755 optional/captureguard.py ~/.local/bin/captureguard.py
 install -Dm644 optional/caelestia-captureguard.service ~/.config/systemd/user/caelestia-captureguard.service
 printf 'CAPTURE_WALLPAPER="%s"\n' "$HOME/Pictures/capture.png" > ~/.config/caelestia/captureguard.env
-test -f "$HOME/Pictures/capture.png" && systemctl --user daemon-reload && systemctl --user enable --now caelestia-captureguard.service
+systemctl --user daemon-reload
+test -f "$HOME/Pictures/capture.png" && systemctl --user enable --now caelestia-captureguard.service
 ```
 
-Сервис реагирует на события захвата с задержкой. Не используйте его для защиты конфиденциальных данных.
+**Session supervisor.** Install the staged start-hyprland as /usr/local/bin/novae-start-hyprland. Create a separate copy of /usr/share/wayland-sessions/hyprland.desktop named novae-watchdog.desktop with Name=Novae Watchdog and Exec=/usr/local/bin/novae-start-hyprland. Keep the original login option available.
 
-**Supervisor** собран в `$stage/start-hyprland`. Для отдельного пункта входа установите его через `sudo install -Dm755 "$stage/start-hyprland" /usr/local/bin/novae-start-hyprland`. Создайте отдельную копию /usr/share/wayland-sessions/hyprland.desktop под именем novae-watchdog.desktop и задайте Name=Novae Watchdog и Exec=/usr/local/bin/novae-start-hyprland. Штатная сессия остаётся доступной. Используйте только с проверенной версией Hyprland.
+## Rollback
 
-## Откат
-
-Выйдите в TTY, верните переменной backup сохранённый путь. Если служба до установки была отключена, сначала выполните `systemctl --user disable --now caelestia-shell.service`. Отключите CaptureGuard, если включали его отдельно.
+Disable recovery first. Stop CaptureGuard if enabled. If the shell service was previously disabled, disable it before restoring. Log out of Hyprland, return to the repository from a TTY and set backup to the saved path.
 
 ```bash
+systemctl --user disable --now novae-repair.timer
+systemctl --user stop novae-repair.service
 python3 profile.py restore "$backup"
 systemctl --user daemon-reload
 ```
 
-Восстановление заменит текущие версии файлов резервными. Изменения, внесённые после установки, сохраните отдельно. Для системной части верните снимок или переустановите прежнюю сборку Novae, для supervisor выберите штатную сессию. Вспомогательные модули и системные файлы не входят в пользовательскую копию.
+Restoring replaces managed files with the backup. Save later edits first. Restore the system shell from a snapshot or reinstall its previous build. Optional tools, recovery snapshots and compiled caches are separate from the user profile backup.
+
+---
+
+Based on [Novae](https://github.com/novae-dots) and [3LA-GlitchClose](https://github.com/ne0tt/3LA-Plugins). Upstream projects retain their respective licences. Personal media and compiled binaries are excluded.

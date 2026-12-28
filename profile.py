@@ -9,7 +9,7 @@ paths = ['.config/hypr/hyprland.lua', '.config/hypr/hyprland/execs.lua',
          '.config/hypr/hyprland/keybinds.lua', '.config/hypr/hyprland/glitchclose.lua',
          '.config/quickshell/caelestia', '.local/src/3LA-Plugins/3LA-GlitchClose',
          '.local/lib/caelestia-fps', '.local/bin/caelestia-shell-run',
-         '.local/bin/novae-melt-start', '.local/bin/qs',
+         '.local/bin/novae-melt-start', '.local/bin/novae-melt-build', '.local/bin/qs',
          '.config/systemd/user/caelestia-shell.service',
          '.config/systemd/user/caelestia-shell.service.d/hwdec.conf',
          '.config/systemd/user/caelestia-shell.service.d/killmode.conf']

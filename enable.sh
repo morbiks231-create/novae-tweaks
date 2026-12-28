@@ -1,0 +1,34 @@
+#!/usr/bin/env bash
+set -euo pipefail
+cd "$(dirname "$0")"
+root="$HOME/.local/share/novae-tweaks"
+stock="${1:-$HOME/novae-dotfiles/hypr}"
+mkdir -p "$root"/{stock/hyprland,patched,patches,saved} "$HOME/.config/systemd/user"
+tmp=$(mktemp -d)
+trap 'rm -rf "$tmp"' EXIT
+mkdir -p "$tmp/hypr/hyprland"
+for file in hyprland.lua hyprland/{execs,keybinds}.lua; do
+    cp "$stock/$file" "$tmp/hypr/$file"
+done
+cp -r "$tmp/hypr/." "$root/stock/"
+patch --batch --fuzz=0 -d "$tmp" -p1 <patches/hypr.patch
+cp -r "$tmp/hypr/." "$root/patched/"
+cp panel.py repair.py "$root/"
+cp patches/panel.patch "$root/patches/"
+install -Dm755 home/.local/bin/novae-melt-{start,build} -t "$HOME/.local/bin"
+# Preserve this machine's settings outside the repository, with private permissions.
+chmod 700 "$root/saved"
+while read -r file; do
+    [[ -f "$HOME/$file" ]] || continue
+    install -D -m "$(stat -c %a "$HOME/$file")" "$HOME/$file" "$root/saved/$file"
+done < <(
+    find home -type f -printf '%P\n'
+    printf '%s\n' .local/bin/captureguard.py .config/systemd/user/caelestia-captureguard.service \
+        .local/lib/caelestia-fps/libqsg_fix.so
+    (cd "$HOME"; find .local/src/3LA-Plugins/3LA-GlitchClose -maxdepth 1 -type f \
+        \( -name '*.cpp' -o -name '*.hpp' -o -name Makefile \))
+)
+cp novae-repair.{service,timer} "$HOME/.config/systemd/user/"
+systemctl --user daemon-reload
+systemctl --user enable --now novae-repair.timer
+systemctl --user start novae-repair.service

@@ -2,6 +2,8 @@
 set -euo pipefail
 systemctl --user is-enabled caelestia-shell.service
 systemctl --user is-active caelestia-shell.service
+systemctl --user is-active novae-repair.timer
+test "$(systemctl --user show novae-repair.service -p Result --value)" = success
 p="$HOME/.config/quickshell/caelestia"
 test -z "$(find "$p" -xtype l -print -quit)"
 /usr/bin/qs list --all | grep -F "Config path: $p/shell.qml"

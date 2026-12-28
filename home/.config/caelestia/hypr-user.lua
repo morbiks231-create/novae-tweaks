@@ -1,6 +1,6 @@
--- Пользовательские правки Hyprland (переживают обновление dotfiles)
+-- User overrides retained across dotfile updates.
 
--- Hyprland 0.57 + NVIDIA 620.85: color management/HDR ломает atomic commit на DP-1
+-- Hyprland 0.57 and NVIDIA 620.85: color management breaks DP-1 atomic commits.
 hl.config({
     render = {
         cm_enabled  = false,
@@ -15,7 +15,7 @@ hl.config({
     },
 })
 
--- Раскладка мониторов как в GNOME: основной KTC (DP-1) слева, LG (HDMI-A-1) справа
+-- Primary DP-1 on the left, HDMI-A-1 on the right.
 hl.monitor({
     output   = "DP-1",
     mode     = "1920x1080@144",
@@ -30,7 +30,7 @@ hl.monitor({
     scale    = 1,
 })
 
--- Основной монитор DP-1: курсор и фокус на нём при старте сессии
+-- Focus the primary screen at login.
 hl.config({
     cursor = {
         default_monitor = "DP-1",
@@ -123,7 +123,7 @@ hl.on("monitor.added", focus_main_monitor_soon)
 hl.on("monitor.removed", focus_main_monitor_soon)
 hl.on("monitor.layout_changed", focus_main_monitor_soon)
 
--- Рабочий стол 1 всегда на основном мониторе
+-- Keep workspace 1 on the primary screen.
 hl.workspace_rule({ workspace = "1", monitor = "DP-1", default = true })
 hl.workspace_rule({ workspace = "2", monitor = "HDMI-A-1", default = true })
 
