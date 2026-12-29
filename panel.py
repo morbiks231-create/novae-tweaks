@@ -1,16 +1,45 @@
 """Create a user-local Quickshell tree from the installed Novae shell."""
 from pathlib import Path
 import argparse
+import re
+import os
 import shutil
 import subprocess
 import tempfile
 
 parser = argparse.ArgumentParser()
-parser.add_argument('destination', type=Path, help='new directory ending in caelestia')
-dest = parser.parse_args().destination.absolute()
+parser.add_argument('destination', nargs='?', type=Path, help='new overlay directory (default ~/.config/quickshell/caelestia)')
+parser.add_argument('--only', nargs='+', choices=['bar','tray','toast','visualiser'], help='install selected groups only')
+parser.add_argument('--check', action='store_true', help='build in a temporary directory and discard it')
+args = parser.parse_args()
+if os.geteuid() == 0:
+    parser.error('Run as a normal user')
+dest = (args.destination or Path.home()/'.config/quickshell/caelestia').absolute()
 base = Path('/etc/xdg/quickshell/caelestia')
 patch = Path(__file__).resolve().parent / 'patches/panel.patch'
-files = {'shell.qml'} | {line[6:] for line in patch.read_text().splitlines() if line.startswith('+++ b/')}
+if not (base/'shell.qml').is_file():
+    parser.error(f'Novae shell missing at {base}')
+groups = {'HBar.qml':'bar', 'Content.qml':'tray', 'ToastItem.qml':'toast'}
+files = {'shell.qml'}
+chunks = []
+for part in re.split(r'(?m)(?=^--- )', patch.read_text()):
+    if not part:
+        continue
+    name = part.splitlines()[1].removeprefix('+++ b/')
+    if args.only and groups.get(Path(name).name, 'visualiser') not in args.only:
+        continue
+    if part.startswith('--- /dev/null') and os.path.lexists(base/name):
+        parser.error(f'Upstream already provides {name}. Review the patch first.')
+    if name == 'modules/bar/popouts/Content.qml':
+        # Newer Novae guards against a tray item disappearing during teardown.
+        old = 'name: `traymenu${root.trayItemsToIndices[modelData.id]}`'
+        guarded = 'name: modelData ? `traymenu${root.trayItemsToIndices[modelData.id]}` : "traymenu"'
+        if guarded in (base/name).read_text():
+            part = part.replace(old, guarded)
+            part = part.replace('name: `traymenu${root.visibleTrayItems.indexOf(modelData)}`',
+                                'name: modelData ? `traymenu${root.visibleTrayItems.indexOf(modelData)}` : "traymenu"')
+    files.add(name)
+    chunks.append(part)
 
 def overlay(src, dst):
     for path in src.iterdir():
@@ -24,12 +53,18 @@ def overlay(src, dst):
         else:
             target.symlink_to(path)
 
-if dest.exists() or dest.is_symlink():
+if not args.check and (dest.exists() or dest.is_symlink()):
     raise SystemExit(f'Already exists: {dest}')
-dest.parent.mkdir(parents=True, exist_ok=True)
-with tempfile.TemporaryDirectory(dir=dest.parent) as tmp:
+if not args.check:
+    dest.parent.mkdir(parents=True, exist_ok=True)
+with tempfile.TemporaryDirectory(dir=None if args.check else dest.parent) as tmp:
     stage = Path(tmp) / 'overlay'
     stage.mkdir()
     overlay(base, stage)
-    subprocess.run(['patch', '--batch', '--forward', '--fuzz=0', '-p1', '-i', patch], cwd=stage, check=True)
-    stage.rename(dest)
+    result = subprocess.run(['patch', '--batch', '--forward', '--fuzz=0', '-p1'],
+                            input=''.join(chunks), text=True, cwd=stage)
+    if result.returncode:
+        raise SystemExit('Incompatible shell. No overlay installed. Check the failing file above.')
+    if not args.check:
+        stage.rename(dest)
+print('Compatibility check passed' if args.check else f'Created {dest}')

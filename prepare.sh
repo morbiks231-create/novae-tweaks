@@ -29,6 +29,6 @@ mkdir -p "$p/.local/src/3LA-Plugins"
 cp -a "$out/plugins/3LA-GlitchClose" "$p/.local/src/3LA-Plugins/"
 make -C "$p/.local/src/3LA-Plugins/3LA-GlitchClose"
 lib="$p/.local/lib/caelestia-fps"
-g++ -std=c++20 -shared -fPIC -O2 "$lib/qsg_fix.cpp" -o "$lib/libqsg_fix.so" $(pkg-config --cflags --libs Qt6Gui Qt6Core) -ldl
+"$root/build-helper.sh" "$lib"
 g++ -std=c++20 -O2 -pthread "$root/optional/start-hyprland.cpp" -o "$out/start-hyprland"
 echo "Ready: $out"

@@ -5,11 +5,13 @@ exec 8>"$XDG_RUNTIME_DIR/novae-melt-$HYPRLAND_INSTANCE_SIGNATURE.lock"
 flock 8
 # A reload during the DP-1 power cycle would cancel its Lua timers.
 pid=
+wait_dp=0
+grep -qs 'caelestia-dp1-ready' "$HOME/.config/caelestia/hypr-user.lua" && wait_dp=1
 for ((i=0; i<80; ++i)); do
     if [[ -z $pid ]]; then
         pid=$(hyprctl -j instances | jq -er --arg sig "$HYPRLAND_INSTANCE_SIGNATURE" '.[] | select(.instance==$sig) | .pid') || pid=
     fi
-    [[ -n $pid && -e "$XDG_RUNTIME_DIR/caelestia-dp1-ready-$pid" ]] && break
+    [[ -n $pid && ( $wait_dp == 0 || -e "$XDG_RUNTIME_DIR/caelestia-dp1-ready-$pid" ) ]] && break
     sleep .1
 done
 if ! hyprctl plugin list | grep -q 'Plugin 3LA-GlitchClose '; then

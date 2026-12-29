@@ -74,21 +74,23 @@ while :; do
         # Same DP-1 readiness checks as ~/.local/bin/qs, but execute the binary
         # directly so LD_PRELOAD is guaranteed to reach the actual qs process.
         log="$XDG_RUNTIME_DIR/hypr/$sig/hyprland.log"
-        marker="$XDG_RUNTIME_DIR/caelestia-dp1-ready-$hpid"
-        i=0
-        while [ "$i" -lt 80 ] && [ ! -e "$marker" ]; do
-            sleep 0.1
-            i=$((i + 1))
-        done
-        i=0
-        while [ "$i" -lt 30 ]; do
-            if HYPRLAND_INSTANCE_SIGNATURE="$sig" /usr/bin/hyprctl monitors -j 2>/dev/null \
-                | jq -e 'any(.[]; .name == "DP-1" and .refreshRate >= 120) or (map(.name) | index("DP-1") | not)' >/dev/null 2>&1; then
-                break
-            fi
-            sleep 0.1
-            i=$((i + 1))
-        done
+        if grep -qs 'caelestia-dp1-ready' "$HOME/.config/caelestia/hypr-user.lua"; then
+            marker="$XDG_RUNTIME_DIR/caelestia-dp1-ready-$hpid"
+            i=0
+            while [ "$i" -lt 80 ] && [ ! -e "$marker" ]; do
+                sleep 0.1
+                i=$((i + 1))
+            done
+            i=0
+            while [ "$i" -lt 30 ]; do
+                if HYPRLAND_INSTANCE_SIGNATURE="$sig" /usr/bin/hyprctl monitors -j 2>/dev/null \
+                    | jq -e 'any(.[]; .name == "DP-1" and .refreshRate >= 120) or (map(.name) | index("DP-1") | not)' >/dev/null 2>&1; then
+                    break
+                fi
+                sleep 0.1
+                i=$((i + 1))
+            done
+        fi
         last=-1
         quiet=0
         i=0

@@ -8,7 +8,7 @@ QS_PRELOAD="${HOME}/.local/lib/caelestia-fps/libqsg_fix.so${LD_PRELOAD:+:${LD_PR
 # hypr-user.lua cycles DP-1 once after startup and then writes the marker.
 # Do not start Quickshell before that cycle finishes: Quickshell 0.3.2
 # segfaults when a monitor disappears while its panels exist (issue #1596).
-if [ -n "${HYPRLAND_INSTANCE_SIGNATURE:-}" ] && command -v hyprctl >/dev/null 2>&1 && command -v jq >/dev/null 2>&1; then
+if grep -qs 'caelestia-dp1-ready' "$HOME/.config/caelestia/hypr-user.lua" && [ -n "${HYPRLAND_INSTANCE_SIGNATURE:-}" ] && command -v hyprctl >/dev/null 2>&1 && command -v jq >/dev/null 2>&1; then
     runtime="${XDG_RUNTIME_DIR:-/run/user/$(id -u)}"
     hdir="$runtime/hypr/$HYPRLAND_INSTANCE_SIGNATURE"
     log="$hdir/hyprland.log"
