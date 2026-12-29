@@ -4,8 +4,8 @@ A few changes I use with [Novae](https://github.com/novae-dots/shell) on Hyprlan
 
 | I want to… | Start here |
 | --- | --- |
-| Fix the bar, tray or keyboard notification, or tune the music widget | [Panel only](#panel-only) · no sudo or compilation |
-| Add the melting close effect, wallpaper controls and Qt helper | [Full install](INSTALL.md) · builds and replaces the system shell |
+| Fix launcher search, the bar, tray or keyboard notification, or tune the music widget | [Panel only](#panel-only) · no sudo or compilation |
+| Add the melting close effect, wallpaper controls, gestures and mixed-refresh support | [Full install](INSTALL.md) · builds and replaces the system shell |
 | Adjust an installed tweak | [Customisation](#customisation) |
 | Update, troubleshoot or undo the full install | [Maintenance](INSTALL.md#maintenance) |
 
@@ -22,11 +22,11 @@ python3 panel.py
 
 The check tries the patch against your installed files in a temporary folder. If it fails, stop and check the reported module. The last command creates `~/.config/quickshell/caelestia` and refuses to overwrite an existing folder or link. Log out and back in to load it.
 
-**For just a few fixes**, replace the last two commands with these. Pick any combination of `bar`, `tray`, `toast` and `visualiser`.
+**For just a few fixes**, replace the last two commands with these. Pick any combination of `bar`, `tray`, `toast`, `launcher` and `visualiser`. The launcher fix waits for the search results to finish updating before selecting the first row. This avoids changing the selection while Qt is still moving list items.
 
 ```bash
-python3 panel.py --check --only tray visualiser
-python3 panel.py --only tray visualiser
+python3 panel.py --check --only launcher tray
+python3 panel.py --only launcher tray
 ```
 
 **Update or undo.** Only if you created the overlay with these steps, move it to an unused backup path with `mv -nT ~/.config/quickshell/caelestia ~/.config/quickshell/caelestia.previous`. Log back in to use stock Novae, or run `git pull --ff-only` in the checkout and repeat your chosen panel commands before logging back in. Keep any edits you made to the old overlay. Full installations use [automatic recovery](INSTALL.md#recovery) instead.
@@ -39,6 +39,7 @@ python3 panel.py --only tray visualiser
 | Widget defaults | **Reset** in the same section. All widget styles share `~/.config/caelestia/widget-spectrum.json`. The full-width equaliser keeps its own settings. |
 | Close effect (full install) | Edit `duration` in milliseconds, `hold`, `strength` or `melt` in `~/.config/hypr/hyprland/glitchclose.lua`, then run `hyprctl reload`. The accent follows the current palette. |
 | Wallpaper (full install) | Choose Fit, Crop or Stretch per file in **Nexus → Wallpaper and Style**. [CaptureGuard](INSTALL.md#optional-tools) can switch wallpapers during sharing. |
+| Touchpad (full install) | With the default Novae gestures, swipe up or down with four fingers to open or close the overview. Swipe down with five to sleep. An explicit `gestureFingersMore` in `~/.config/caelestia/hypr-vars.lua` takes priority. |
 | Displays, keyboard and apps | The full installer keeps your preferences by default. [My hardware profile](INSTALL.md#personal-profile) is optional. |
 
 ## Screenshots
@@ -56,9 +57,13 @@ Tray menus stay separate even when two apps share an icon ID. Screenshots use a 
 
 <img src="media/widget-settings.png" width="480" alt="Desktop visualiser settings in Russian with a live waveform, sensitivity and smoothing sliders, and theme colours">
 
-## Memory use
+## Mixed-refresh displays and memory
 
-The [Qt helper](home/.local/lib/caelestia-fps/qsg_fix.cpp) adjusts animation timing on mixed-refresh displays. On Quickshell builds linked to jemalloc it also releases unused memory in the background. In a short two-display test with the same 4K video wallpaper, average Quickshell PSS fell from 1,488 to 1,242 MiB. Results vary with workload and allocator.
+The full install uses the [Qt helper](home/.local/lib/caelestia-fps/qsg_fix.cpp) to time animations against the fastest display. On my 60 Hz HDMI and 144 Hz DisplayPort setup, a Qt timer test went from 62.5 to 142.9 ticks per second. Actual frame rates depend on the workload.
+
+After a crash, systemd restarts Quickshell through the same launcher so it loads the helper again. This disables Quickshell’s built-in crash dialog for this service. Check the logs with `journalctl --user -u caelestia-shell.service -b`.
+
+On Quickshell builds linked to jemalloc the helper also releases unused memory in the background. In a short two-display test with the same 4K video wallpaper, average Quickshell PSS fell from 1,488 to 1,242 MiB. Results vary with workload and allocator.
 
 ---
 

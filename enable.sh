@@ -22,6 +22,11 @@ for file in execs.lua glitchclose.lua; do
     fi
 done
 cp -r "$tmp/hypr/." "$root/patched/"
+# Upgrade the original unit only when the user has not edited it.
+unit=.config/systemd/user/caelestia-shell.service
+if cmp -s "$HOME/$unit" <(sed '/^Environment=QS_DISABLE_CRASH_HANDLER=1$/d' "home/$unit"); then
+    install -m644 "home/$unit" "$HOME/$unit"
+fi
 cp panel.py repair.py "$root/"
 cp patches/panel.patch "$root/patches/"
 install -Dm755 home/.local/bin/novae-melt-{start,build} -t "$HOME/.local/bin"

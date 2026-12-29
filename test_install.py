@@ -20,7 +20,13 @@ with tempfile.TemporaryDirectory() as tmp:
     panel = home/'.config/quickshell/caelestia'
     run('panel.py', '--check')
     assert not panel.exists()
+    run('panel.py', '--only', 'launcher')
+    launcher = panel/'modules/launcher/AppList.qml'
+    assert 'Qt.callLater(selectFirst)' in launcher.read_text()
+    assert (panel/'modules/bar').is_symlink()
+    panel.rename(home/'launcher-only')
     run('panel.py', '--only', 'tray')
+    assert launcher.parent.is_symlink()
     tray = 'modules/bar/popouts/Content.qml'
     patched = (panel/tray).read_text()
     assert 'visibleTrayItems.indexOf(modelData)' in patched
@@ -44,6 +50,9 @@ with tempfile.TemporaryDirectory() as tmp:
         assert not backup.exists()
         run('profile.py','install',backup,*options)
         assert (prefs.read_text() == '-- local desktop') == (mode == 'portable')
+        unit = home/'.config/systemd/user/caelestia-shell.service'
+        assert 'Environment=QS_DISABLE_CRASH_HANDLER=1' in unit.read_text()
+        assert 'vars.gestureFingersMore = 5' in (home/'.config/hypr/hyprland.lua').read_text()
         assert keys.read_text().startswith('-- local binding') and 'glitchclose.close' in keys.read_text()
         run('profile.py','install',backup,*options,fail=True)
         run('profile.py','restore',backup)

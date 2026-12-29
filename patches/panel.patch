@@ -671,3 +671,19 @@
                  sourceComponent: trayMenuComp
  
                  Connections {
+--- a/modules/launcher/AppList.qml
++++ b/modules/launcher/AppList.qml
+@@ -105,3 +105,12 @@
+         }
+-        onValuesChanged: root.currentIndex = 0
++        // Let ListView finish replacing delegates before moving the selection.
++        id: resultsModel
++        onValuesChanged: Qt.callLater(selectFirst)
++
++        function selectFirst(): void {
++            if (root.model !== resultsModel)
++                return;
++            root.forceLayout();
++            root.currentIndex = root.count ? 0 : -1;
++        }
+     }

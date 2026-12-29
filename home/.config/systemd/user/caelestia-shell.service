@@ -6,6 +6,7 @@ StartLimitIntervalSec=0
 
 [Service]
 Type=simple
+Environment=QS_DISABLE_CRASH_HANDLER=1
 ExecStart=%h/.local/bin/caelestia-shell-run
 Restart=always
 RestartSec=1

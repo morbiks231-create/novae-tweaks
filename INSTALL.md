@@ -84,6 +84,8 @@ git pull --ff-only
 ./check.sh
 ```
 
+`enable.sh` updates the original shell service only if it is unchanged. If you customised the unit, keep `Restart=always` and add `Environment=QS_DISABLE_CRASH_HANDLER=1` under `[Service]` with `systemctl --user edit caelestia-shell.service`. This lets systemd reload the timing helper after a crash.
+
 Log out and back in to load the rebuilt helper. These commands refresh the helper, recovery scripts and managed patches. Native shell changes require a fresh build. For a different build folder use `./build.sh /absolute/new/folder`, substitute that path for `stage` and pass `--profile /absolute/new/folder/profile` to plan and install.
 
 ## Troubleshooting

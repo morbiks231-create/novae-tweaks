@@ -55,11 +55,15 @@ def check(stock):
                 return real_run(args, **kwargs)
             with patch.object(sp,'run',safe_run):
                 r.panel()
+                launcher = r.PANEL/'modules/launcher'
+                shutil.rmtree(launcher)
+                launcher.symlink_to(r.BASE/'modules/launcher')
                 bar = r.PANEL/'modules/bar/HBar.qml'
                 shutil.copy(r.BASE/'modules/bar/HBar.qml', bar)
                 view = r.PANEL/"modules/background/widgets/SpectrumView.qml"
                 view.unlink()
                 r.panel()
+                assert 'Qt.callLater(selectFirst)' in (launcher/'AppList.qml').read_text()
                 assert 'titleCovered' in bar.read_text()
                 assert 'maskSource: clipShape' in view.read_text()
                 assert 'layoutNotice' in (r.PANEL/'modules/utilities/toasts/ToastItem.qml').read_text()

@@ -9,7 +9,7 @@ import tempfile
 
 parser = argparse.ArgumentParser()
 parser.add_argument('destination', nargs='?', type=Path, help='new overlay directory (default ~/.config/quickshell/caelestia)')
-parser.add_argument('--only', nargs='+', choices=['bar','tray','toast','visualiser'], help='install selected groups only')
+parser.add_argument('--only', nargs='+', choices=['bar','tray','toast','launcher','visualiser'], help='install selected groups only')
 parser.add_argument('--check', action='store_true', help='build in a temporary directory and discard it')
 args = parser.parse_args()
 if os.geteuid() == 0:
@@ -19,7 +19,7 @@ base = Path('/etc/xdg/quickshell/caelestia')
 patch = Path(__file__).resolve().parent / 'patches/panel.patch'
 if not (base/'shell.qml').is_file():
     parser.error(f'Novae shell missing at {base}')
-groups = {'HBar.qml':'bar', 'Content.qml':'tray', 'ToastItem.qml':'toast'}
+groups = {'HBar.qml':'bar', 'Content.qml':'tray', 'ToastItem.qml':'toast', 'AppList.qml':'launcher'}
 files = {'shell.qml'}
 chunks = []
 for part in re.split(r'(?m)(?=^--- )', patch.read_text()):
