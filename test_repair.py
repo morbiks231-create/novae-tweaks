@@ -29,6 +29,11 @@ def check(stock):
         keys = cfg/'hyprland/keybinds.lua'
         keys.write_text('-- new upstream binding\n'+keys.read_text())
         r.hypr()
+        # A fresh compositor parses Lua before the plugin registers its keys.
+        if shutil.which('Hyprland'):
+            cold = sp.run(['Hyprland', '--verify-config', '-c', cfg/'hyprland/glitchclose.lua'],
+                          capture_output=True, text=True)
+            assert cold.returncode == 0 and 'config ok' in cold.stdout + cold.stderr, cold.stdout + cold.stderr
         assert keys.read_text().startswith('-- new upstream') and 'glitchclose.close' in keys.read_text()
         r.hypr()
         assert keys.read_text().count('glitchclose.close') == 1

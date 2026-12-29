@@ -14,7 +14,7 @@
  local fn   = require("utils.functions")
  
  hl.on("hyprland.start", function()
-+    hl.exec_cmd([[ "$HOME/.local/bin/novae-melt-start" ]])
++    hl.exec_cmd(os.getenv("HOME") .. "/.local/bin/novae-melt-start")
 +
      -- The systemd side of the session, which the desktop portals wait for. A no-op where it is already up
      hl.exec_cmd("dbus-update-activation-environment --systemd WAYLAND_DISPLAY DISPLAY XDG_CURRENT_DESKTOP XDG_SESSION_TYPE HYPRLAND_INSTANCE_SIGNATURE; " ..
@@ -62,12 +62,16 @@
  create_bind(vars.kbSpecialWs, fn.toggle("specialws"))
 --- /dev/null
 +++ b/hypr/hyprland/glitchclose.lua
-@@ -0,0 +1,24 @@
+@@ -0,0 +1,28 @@
++-- Plugin keys do not exist on the first parse. The loader reloads this file.
++local loaded = false
++for _, plugin in ipairs(hl.get_loaded_plugins()) do
++    if plugin.name == "3LA-GlitchClose" then loaded = true break end
++end
++if not loaded then return end
++
 +local scheme = require("scheme.current")
-+-- 3LA-GlitchClose: melt-glitch close animation.
-+-- pcall because at config-parse time the plugin may not be loaded yet (it loads
-+-- at hyprland.start); the start hook reloads config after loading it.
-+pcall(hl.config, {
++hl.config({
 +    plugin = {
 +        ["3la_glitch_close"] = {
 +            enabled = 1,

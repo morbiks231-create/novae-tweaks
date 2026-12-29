@@ -12,6 +12,15 @@ for file in hyprland.lua hyprland/{execs,keybinds}.lua; do
 done
 cp -r "$tmp/hypr/." "$root/stock/"
 patch --batch --fuzz=0 -d "$tmp" -p1 <patches/hypr.patch
+# Upgrade previously patched startup files without overwriting local edits.
+for file in execs.lua glitchclose.lua; do
+    rel=hyprland/$file
+    live="$HOME/.config/hypr/$rel"
+    if [[ -f "$root/patched/$rel" ]] && cmp -s "$root/patched/$rel" "$live" && ! cmp -s "$tmp/hypr/$rel" "$live"; then
+        cp "$live" "$root/saved/$file.previous"
+        install -m644 "$tmp/hypr/$rel" "$live"
+    fi
+done
 cp -r "$tmp/hypr/." "$root/patched/"
 cp panel.py repair.py "$root/"
 cp patches/panel.patch "$root/patches/"
