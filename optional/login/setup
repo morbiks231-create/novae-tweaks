@@ -1,0 +1,47 @@
+#!/usr/bin/env bash
+set -euo pipefail
+if [[ $EUID == 0 || $# -lt 2 || $# -gt 3 || ! $1 =~ ^(preview|install)$ ]]; then
+    echo "Run as your desktop user: $0 preview|install VIDEO [AVATAR]" >&2
+    exit 2
+fi
+video=$(realpath -e -- "$2")
+[[ -f $video ]]
+avatar=
+if [[ $# == 3 ]]; then avatar=$(realpath -e -- "$3"); [[ -f $avatar ]]; fi
+cd "$(dirname "$0")"
+dir=$(mktemp -d)
+trap 'rm -r -- "$dir"' EXIT
+cp shell.qml Wallpaper.qml launch "$dir/"
+cd "$dir"
+id -un >account
+printf '%s\n' "${XKB_DEFAULT_LAYOUT:-us}" >layout
+printf '%s\n' "${XKB_DEFAULT_OPTIONS:-}" >options
+scheme="${XDG_STATE_HOME:-$HOME/.local/state}/caelestia/scheme.json"
+if [[ -f $scheme ]]; then
+    jq -e '.colours | {primary,onPrimary} | select(all(.[]; test("^[0-9a-fA-F]{6}$")))' "$scheme" >theme.json
+else
+    echo '{}' >theme.json
+fi
+ffmpeg -nostdin -v error -xerror -i "$video" -map 0:v:0 -an -map_metadata -1 -vf 'scale=1920:1080:force_original_aspect_ratio=decrease:force_divisible_by=2,fps=30' -c:v libx264 -pix_fmt yuv420p -crf 18 wall.mp4
+ffmpeg -nostdin -v error -i wall.mp4 -frames:v 1 -q:v 2 wall.jpg
+test -s wall.jpg
+export NOVAE_FACE=""
+if [[ -n $avatar ]]; then
+    ffmpeg -nostdin -v error -i "$avatar" -frames:v 1 -vf "scale=192:192:force_original_aspect_ratio=increase,crop=192:192,format=rgba,geq=r='r(X,Y)':g='g(X,Y)':b='b(X,Y)':a='255*clip(96-hypot(X-95.5,Y-95.5),0,1)'" face.png
+    test -s face.png
+    export NOVAE_FACE="file://$PWD/face.png"
+fi
+if [[ $1 == preview ]]; then
+    unset GREETD_SOCK
+    export NOVAE_PREVIEW=1 NOVAE_ACCOUNT="$(cat account)" NOVAE_THEME="$PWD/theme.json" XKB_DEFAULT_LAYOUT="$(cat layout)"
+    /usr/bin/quickshell -p "$PWD/shell.qml"
+    exit
+fi
+for bin in cage agreety start-hyprland quickshell; do test -x "/usr/bin/$bin" || { echo "Missing /usr/bin/$bin" >&2; exit 1; }; done
+dest=/etc/greetd/novae-live
+sudo install -d -m755 "$dest"
+sudo install -m644 account layout options theme.json wall.mp4 wall.jpg Wallpaper.qml shell.qml "$dest/"
+touch face.png
+sudo install -m644 face.png "$dest/"
+sudo install -m755 launch "$dest/"
+echo "Installed $dest/launch. The greetd configuration is unchanged."

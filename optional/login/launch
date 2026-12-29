@@ -1,0 +1,14 @@
+#!/bin/sh
+cd /etc/greetd/novae-live || exit 1
+export NOVAE_ACCOUNT="$(cat account)" NOVAE_THEME="$PWD/theme.json"
+export XKB_DEFAULT_LAYOUT="$(cat layout)" XKB_DEFAULT_OPTIONS="$(cat options)"
+export NOVAE_FACE=""
+if [ -s face.png ]; then export NOVAE_FACE="file://$PWD/face.png"; fi
+unset NOVAE_PREVIEW NOVAE_SHOT
+export QT_QPA_PLATFORM=wayland QSG_RHI_BACKEND=opengl QT_WAYLAND_DISABLE_WINDOWDECORATION=1
+export XDG_CACHE_HOME="$XDG_RUNTIME_DIR/novae-cache"
+cage -s -m last -d -- /usr/bin/quickshell -p "$PWD/shell.qml"
+case $? in
+    0) exit 0 ;;
+    *) exec /usr/bin/agreety --cmd /usr/bin/start-hyprland ;;
+esac

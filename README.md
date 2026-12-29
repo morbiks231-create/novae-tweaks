@@ -7,6 +7,7 @@ A few changes I use with [Novae](https://github.com/novae-dots/shell) on Hyprlan
 | Fix launcher search, the bar, tray or keyboard notification, or tune the music widget | [Panel only](#panel-only) · no sudo or compilation |
 | Add the melting close effect, wallpaper controls, gestures and mixed-refresh support | [Full install](INSTALL.md) · builds and replaces the system shell |
 | Keep the desktop dark while accents follow the wallpaper | [Dark mode with wallpaper accents](#dark-mode-with-wallpaper-accents) · works with stock Novae |
+| Use my own video at sign-in | [Optional login screen](#optional-login-screen) · requires greetd |
 | Adjust an installed tweak | [Customisation](#customisation) |
 | Update, troubleshoot or undo the full install | [Maintenance](INSTALL.md#maintenance) |
 
@@ -55,6 +56,18 @@ The [personal profile](home/.config/caelestia/config.json) includes both switche
 | Wallpaper (full install) | Choose Fit, Crop or Stretch per file in **Nexus → Wallpaper and Style**. [CaptureGuard](INSTALL.md#optional-tools) can switch wallpapers during sharing. |
 | Touchpad (full install) | With the default Novae gestures, swipe up or down with four fingers to open or close the overview. Swipe down with five to sleep. An explicit `gestureFingersMore` in `~/.config/caelestia/hypr-vars.lua` takes priority. |
 | Displays, keyboard and apps | The full installer keeps your preferences by default. [My hardware profile](INSTALL.md#personal-profile) is optional. |
+
+## Optional login screen
+
+A Quickshell greeter for **greetd + Hyprland**. It loops one silent video, focuses the password field immediately and shows the clock, date and account. Press Enter to sign in. Both the panel and full installs leave your login screen alone.
+
+Preview your own clip from the repository root. Close the preview with your usual window shortcut. The password field is disabled in preview.
+
+```bash
+./optional/login/setup preview "$HOME/Videos/login.mp4"
+```
+
+[Install, change the video or roll back](optional/login/README.md). No wallpaper, avatar or account name ships with the repository.
 
 ## Screenshots
 
