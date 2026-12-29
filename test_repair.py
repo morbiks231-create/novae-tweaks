@@ -29,6 +29,7 @@ def check(stock):
         keys = cfg/'hyprland/keybinds.lua'
         keys.write_text('-- new upstream binding\n'+keys.read_text())
         r.hypr()
+        assert 'hl.exec_cmd("trash-empty -f 30")' in (cfg/'hyprland/execs.lua').read_text()
         # A fresh compositor parses Lua before the plugin registers its keys.
         if shutil.which('Hyprland'):
             cold = sp.run(['Hyprland', '--verify-config', '-c', cfg/'hyprland/glitchclose.lua'],

@@ -128,3 +128,9 @@ extern "C" int qsgFixStartTimer(QObject* self, int interval, Qt::TimerType type)
     const auto fn = realStartTimer();
     return fn ? fn(self, interval, type) : 0;
 }
+
+// Quickshell links jemalloc. Release idle pages off the render threads.
+// A process-local symbol keeps allocator policy out of launched apps.
+extern "C" {
+const char *malloc_conf = "background_thread:true,max_background_threads:2,narenas:6,dirty_decay_ms:3000,muzzy_decay_ms:0,thp:never";
+}

@@ -35,6 +35,32 @@ Wave mode has a line switch. Bar modes let you choose rounded or square bars. Al
 
 Already using automatic recovery? Run `git pull --ff-only` in this checkout and repeat [step 4](#4--enable-recovery) with the same stock dotfiles to update the installed patch and recovery scripts.
 
+## Shell memory and trash cleanup
+
+The [Qt timing helper](home/.local/lib/caelestia-fps/qsg_fix.cpp) also tunes jemalloc for Quickshell. It limits the number of allocation arenas and releases unused pages in the background. This requires a Quickshell build that uses jemalloc. Wallpaper resolution, frame rates, widgets and effects keep their existing settings.
+
+In a short test on my two displays with the same 4K video wallpaper, Quickshell averaged **1,488 MiB before and 1,242 MiB after** (about 245 MiB saved using unrounded figures). I measured proportional set size (PSS) from the process's `smaps_rollup`. Results depend on the workload and allocator. The test covered short-term RAM usage only.
+
+**Automatic deletion at login.** The [Hyprland startup patch](patches/hypr.patch) runs `trash-empty -f 30` from `trash-cli`. It permanently deletes items trashed more than 30 days ago without asking for confirmation. This prevents a hidden prompt from waiting on the login terminal.
+
+### Updating an existing installation
+
+For an unmodified copy of the timing helper, run these commands in Bash from this checkout as your regular user. If you customised `qsg_fix.cpp`, merge your changes before compiling.
+
+```bash
+(set -e
+git pull --ff-only
+lib="$HOME/.local/lib/caelestia-fps"
+src=home/.local/lib/caelestia-fps/qsg_fix.cpp
+g++ -std=c++20 -shared -fPIC -O2 "$src" -o "$lib/libqsg_fix.so.new" \
+    $(pkg-config --cflags --libs Qt6Gui Qt6Core) -ldl
+install -m644 "$src" "$lib/qsg_fix.cpp"
+mv "$lib/libqsg_fix.so.new" "$lib/libqsg_fix.so"
+)
+```
+
+Repeat [step 4](#4--enable-recovery) with the same stock dotfiles to update the login hook and refresh the recovery snapshot. Log out and back in to load the rebuilt helper.
+
 ## Automatic recovery
 
 The user timer checks the installation after login and roughly every two minutes. It runs locally without root access, a GitHub token or a network connection. It skips checks while pacman holds its database lock.
@@ -49,7 +75,7 @@ The user timer checks the installation after login and roughly every two minutes
 
 > **Hardware-specific profile.** Tested on Arch-based Linux with Hyprland 0.57.2, Quickshell, Qt 6, Wayland and NVIDIA. Read [hardware notes](#hardware-notes) before applying the profile. Back up your system before replacing the system shell.
 
-Install the matching Novae dotfiles, CLI and shell dependencies first. You also need Git, Bash, Python 3.10+, patch, jq, flock, systemd, make, CMake, Ninja, GCC with C++26, pkg-config, Qt6Gui, Hyprland development headers, pixman and libdrm.
+Install the matching Novae dotfiles, CLI and shell dependencies first. You also need Git, Bash, Python 3.10+, trash-cli, patch, jq, flock, systemd, make, CMake, Ninja, GCC with C++26, pkg-config, Qt6Gui, Hyprland development headers, pixman and libdrm.
 
 ### 1 · Stage a clean build
 

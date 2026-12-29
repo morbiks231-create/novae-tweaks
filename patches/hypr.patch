@@ -19,6 +19,12 @@
      -- The systemd side of the session, which the desktop portals wait for. A no-op where it is already up
      hl.exec_cmd("dbus-update-activation-environment --systemd WAYLAND_DISPLAY DISPLAY XDG_CURRENT_DESKTOP XDG_SESSION_TYPE HYPRLAND_INSTANCE_SIGNATURE; " ..
          "systemctl --user daemon-reload; systemctl --user start hyprland-session.target")
+@@ -16,4 +18,4 @@
+     -- Auto delete trash 30 days old
+-    hl.exec_cmd("trash-empty 30")
++    hl.exec_cmd("trash-empty -f 30")
+
+     -- Cursors
 @@ -29,7 +31,7 @@
      hl.exec_cmd("mpris-proxy")
  
