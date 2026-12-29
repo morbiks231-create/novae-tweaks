@@ -1,4 +1,10 @@
 {
+    "scheme": {
+        "smart": {
+            "flavour": true,
+            "mode": false
+        }
+    },
     "theme": {
         "postHook": "bash \"${XDG_CONFIG_HOME:-$HOME/.config}/caelestia/theme-hooks.sh\""
     },

@@ -6,6 +6,7 @@ A few changes I use with [Novae](https://github.com/novae-dots/shell) on Hyprlan
 | --- | --- |
 | Fix launcher search, the bar, tray or keyboard notification, or tune the music widget | [Panel only](#panel-only) · no sudo or compilation |
 | Add the melting close effect, wallpaper controls, gestures and mixed-refresh support | [Full install](INSTALL.md) · builds and replaces the system shell |
+| Keep the desktop dark while accents follow the wallpaper | [Dark mode with wallpaper accents](#dark-mode-with-wallpaper-accents) · works with stock Novae |
 | Adjust an installed tweak | [Customisation](#customisation) |
 | Update, troubleshoot or undo the full install | [Maintenance](INSTALL.md#maintenance) |
 
@@ -30,6 +31,19 @@ python3 panel.py --only launcher tray
 ```
 
 **Update or undo.** Only if you created the overlay with these steps, move it to an unused backup path with `mv -nT ~/.config/quickshell/caelestia ~/.config/quickshell/caelestia.previous`. Log back in to use stock Novae, or run `git pull --ff-only` in the checkout and repeat your chosen panel commands before logging back in. Keep any edits you made to the old overlay. Full installations use [automatic recovery](INSTALL.md#recovery) instead.
+
+## Dark mode with wallpaper accents
+
+In **Nexus → Services**, turn **Smart scheme mode** off and leave **Smart scheme flavour** on. Then run these commands once in your desktop session.
+
+```bash
+caelestia scheme set -n dynamic
+caelestia scheme set -m dark
+```
+
+Bright wallpapers now keep dark panels. The accent still comes from each wallpaper. If a specific wallpaper still switches to light mode, clear its **Light** override in **Wallpaper and Style** or set it to **Dark**.
+
+The [personal profile](home/.config/caelestia/config.json) includes both switches. Run the commands above to select the active scheme and mode. The default installer leaves your preferences alone. To restore automatic light and dark switching, turn **Smart scheme mode** back on.
 
 ## Customisation
 
