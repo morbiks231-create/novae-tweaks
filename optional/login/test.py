@@ -18,7 +18,7 @@ with tempfile.TemporaryDirectory() as tmp:
     qml.write_text(src)
     (qml.parent/"Wallpaper.qml").symlink_to(pathlib.Path("Wallpaper.qml").resolve())
     subprocess.run(["ffmpeg","-v","error","-f","lavfi","-i","testsrc2=size=320x180:duration=1","-c:v","libx264",str(qml.parent/"wall.mp4"),"-frames:v","1",str(qml.parent/"wall.jpg")],check=True)
-    for name, val in {"account":"demo","layout":"us","options":"","theme.json":"{}"}.items():
+    for name, val in {"uid":"test","account":"demo","layout":"us","options":"","theme.json":"{}"}.items():
         (qml.parent/name).write_text(val)
     launcher=pathlib.Path('launch').read_text().replace('/etc/greetd/novae-live',tmp)
     launcher=launcher.replace('exec /usr/bin/agreety --cmd /usr/bin/start-hyprland','exit 43')

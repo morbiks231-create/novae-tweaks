@@ -1,10 +1,12 @@
 # Live login screen
 
+![Live login preview with a custom video](../../media/login.gif)
+
 This optional greeter is for an existing **greetd** setup with a working greeter account and `/usr/bin/start-hyprland`. It does not switch display managers. Keep your current login setup if you use GDM or SDDM.
 
 ## Preview and install
 
-Use Quickshell with `Quickshell.Services.Greetd`, Qt 6 Multimedia with H.264 playback, Cage, agreety, FFmpeg with libx264, jq and sudo. Install Material Symbols Rounded for the buttons. Rubik is optional.
+Use Quickshell with `Quickshell.Services.Greetd`, Qt 6 Multimedia with H.264 playback, systemd user services, Cage, agreety, FFmpeg with libx264, jq and sudo. Install Material Symbols Rounded for the buttons. Rubik is optional.
 
 Run these commands from the repository root as the desktop user who should be selected at sign-in. Replace the example path with a short local clip. Append a photo path to either command for an avatar. Otherwise the greeter shows your initial.
 
@@ -41,9 +43,28 @@ Save your work and reboot. Restarting greetd during a desktop session can close 
 
 ## Change the wallpaper
 
-Repeat the install command with a new clip. Include your avatar and keyboard options again if you use them. The next login uses the new files. The screen has one shared background per machine. Changing desktop wallpapers does not replace it. Colours are copied at install time.
+Repeat the install command with a new clip. Include your avatar and keyboard options again if you use them. The next login uses the new files. The screen has one shared background per machine. Changing desktop wallpapers does not replace it. The accent and its foreground colour follow the selected account’s Novae desktop palette automatically.
+
+## Automatic accent updates
+
+Already installed? Pull the latest changes and repeat the install command once. Keep your existing greetd command.
+
+The installer enables a user path watcher and a one-shot service. They copy only `primary` and `onPrimary` from Novae’s scheme into `/var/lib/novae-live/<uid>/theme.json`. The greeter reads the latest colours on startup. Capture Guard’s temporary wallpaper is ignored. If no palette is available, the greeter uses the installation colours or lavender defaults.
+
+To check the watcher or refresh the colours manually, run:
+
+```bash
+systemctl --user status novae-live-accent.path
+systemctl --user start novae-live-accent.service
+```
 
 ## Roll back
+
+Disable the accent watcher as your desktop user.
+
+```bash
+systemctl --user disable --now novae-live-accent.path novae-live-accent.service
+```
 
 From a working TTY (for example Ctrl + Alt + F3), restore your saved configuration and reboot.
 

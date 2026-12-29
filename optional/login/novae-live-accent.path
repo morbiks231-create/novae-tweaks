@@ -1,0 +1,8 @@
+[Unit]
+Description=Watch the Novae desktop palette
+
+[Path]
+PathChanged=%S/caelestia
+
+[Install]
+WantedBy=default.target

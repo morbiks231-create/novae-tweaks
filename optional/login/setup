@@ -11,9 +11,10 @@ if [[ $# == 3 ]]; then avatar=$(realpath -e -- "$3"); [[ -f $avatar ]]; fi
 cd "$(dirname "$0")"
 dir=$(mktemp -d)
 trap 'rm -r -- "$dir"' EXIT
-cp shell.qml Wallpaper.qml launch "$dir/"
+cp shell.qml Wallpaper.qml launch sync-accent novae-live-accent.* "$dir/"
 cd "$dir"
 id -un >account
+id -u >uid
 printf '%s\n' "${XKB_DEFAULT_LAYOUT:-us}" >layout
 printf '%s\n' "${XKB_DEFAULT_OPTIONS:-}" >options
 scheme="${XDG_STATE_HOME:-$HOME/.local/state}/caelestia/scheme.json"
@@ -40,8 +41,14 @@ fi
 for bin in cage agreety start-hyprland quickshell; do test -x "/usr/bin/$bin" || { echo "Missing /usr/bin/$bin" >&2; exit 1; }; done
 dest=/etc/greetd/novae-live
 sudo install -d -m755 "$dest"
-sudo install -m644 account layout options theme.json wall.mp4 wall.jpg Wallpaper.qml shell.qml "$dest/"
+sudo install -m644 uid account layout options theme.json wall.mp4 wall.jpg Wallpaper.qml shell.qml "$dest/"
 touch face.png
 sudo install -m644 face.png "$dest/"
-sudo install -m755 launch "$dest/"
+sudo install -m755 launch sync-accent "$dest/"
+sudo install -d -m755 /var/lib/novae-live
+sudo install -d -m755 -o "$UID" "/var/lib/novae-live/$UID"
+units="${XDG_CONFIG_HOME:-$HOME/.config}/systemd/user"
+install -Dm644 novae-live-accent.{path,service} -t "$units"
+systemctl --user daemon-reload
+systemctl --user enable --now novae-live-accent.{path,service}
 echo "Installed $dest/launch. The greetd configuration is unchanged."

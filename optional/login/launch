@@ -1,6 +1,8 @@
 #!/bin/sh
 cd /etc/greetd/novae-live || exit 1
 export NOVAE_ACCOUNT="$(cat account)" NOVAE_THEME="$PWD/theme.json"
+palette="/var/lib/novae-live/$(cat uid)/theme.json"
+if [ -r "$palette" ]; then export NOVAE_THEME="$palette"; fi
 export XKB_DEFAULT_LAYOUT="$(cat layout)" XKB_DEFAULT_OPTIONS="$(cat options)"
 export NOVAE_FACE=""
 if [ -s face.png ]; then export NOVAE_FACE="file://$PWD/face.png"; fi

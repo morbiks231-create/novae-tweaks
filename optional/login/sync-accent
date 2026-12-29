@@ -1,0 +1,15 @@
+#!/usr/bin/env bash
+set -euo pipefail
+state="${XDG_STATE_HOME:-$HOME/.local/state}/caelestia"
+dest="/var/lib/novae-live/$UID"
+[[ -d $dest && -f $state/scheme.json ]] || exit 0
+if [[ -f $state/captureguard.json ]]; then
+    jq -e '(.active // []) | length == 0' "$state/captureguard.json" >/dev/null || exit 0
+fi
+palette=$(jq -ce '.colours | {primary,onPrimary} | select(all(.[]; test("^[0-9a-fA-F]{6}$")))' "$state/scheme.json")
+if [[ -f $dest/theme.json && $(<"$dest/theme.json") == "$palette" ]]; then exit 0; fi
+tmp=$(mktemp "$dest/.theme.XXXXXXXX")
+trap 'rm -f -- "$tmp"' EXIT
+echo "$palette" >"$tmp"
+chmod 644 "$tmp"
+mv -fT "$tmp" "$dest/theme.json"

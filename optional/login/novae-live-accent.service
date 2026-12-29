@@ -1,0 +1,11 @@
+[Unit]
+Description=Copy Novae accent colours to the login screen
+
+[Service]
+Type=oneshot
+ExecStartPre=/usr/bin/sleep 1
+ExecStart=/etc/greetd/novae-live/sync-accent
+NoNewPrivileges=yes
+
+[Install]
+WantedBy=default.target

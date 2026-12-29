@@ -59,6 +59,10 @@ The [personal profile](home/.config/caelestia/config.json) includes both switche
 
 ## Optional login screen
 
+![Novae sign-in with a looping cherry blossom video and lavender accents](media/login.gif)
+
+The login accent follows your desktop wallpaper. The video stays fixed until you choose another one.
+
 A Quickshell greeter for **greetd + Hyprland**. It loops one silent video, focuses the password field immediately and shows the clock, date and account. Press Enter to sign in. Both the panel and full installs leave your login screen alone.
 
 Preview your own clip from the repository root. Close the preview with your usual window shortcut. The password field is disabled in preview.
@@ -67,7 +71,7 @@ Preview your own clip from the repository root. Close the preview with your usua
 ./optional/login/setup preview "$HOME/Videos/login.mp4"
 ```
 
-[Install, change the video or roll back](optional/login/README.md). No wallpaper, avatar or account name ships with the repository.
+[Install, change the video or roll back](optional/login/README.md). The GIF shows a demo account. Bring your own video and optional avatar.
 
 ## Screenshots
 
@@ -94,4 +98,4 @@ On Quickshell builds linked to jemalloc the helper also releases unused memory i
 
 ---
 
-Based on [Novae](https://github.com/novae-dots) and [3LA-GlitchClose](https://github.com/ne0tt/3LA-Plugins). Upstream projects retain their respective licences. Personal media and compiled binaries are excluded.
+Based on [Novae](https://github.com/novae-dots) and [3LA-GlitchClose](https://github.com/ne0tt/3LA-Plugins). Upstream projects retain their respective licences. The original login video and compiled binaries are excluded.
