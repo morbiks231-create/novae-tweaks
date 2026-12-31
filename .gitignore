@@ -4,3 +4,15 @@
 *.so
 *.env
 __pycache__/
+
+# Local editor environments, generated shaders, masks and optional AI weights
+/optional/depth/runtime/
+/optional/depth/sam/
+/optional/depth/.venv/
+*.qsb
+*.moc
+*.pt
+*.pth
+*.safetensors
+*.onnx
+*.bin

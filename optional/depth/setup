@@ -1,0 +1,78 @@
+#!/usr/bin/env bash
+# Install only into the calling user's data directory. No shell or session management.
+set -euo pipefail
+cd "$(dirname "$0")"
+base="$HOME/.local/share/novae-depth"
+runtime="$base/runtime"
+sam="$base/sam"
+die() { echo "$*" >&2; exit 1; }
+(( EUID != 0 )) || die "Run as your normal desktop user."
+[[ ! -L "$base" && ! -L "$runtime" && ! -L "$sam" ]] || die "Unexpected symlink in the install path."
+export UV_NO_CACHE=1 PYTHONNOUSERSITE=1 PYTHONDONTWRITEBYTECODE=1
+unset PYTHONPATH PYTHONHOME
+case "${1:-}" in
+    install)
+        for cmd in uv python3 ffprobe pkg-config g++; do
+            command -v "$cmd" >/dev/null || die "Missing dependency: $cmd"
+        done
+        /usr/bin/python -c 'from gi.repository import Gio, GLib'
+        pkg-config --exists Qt6Quick Qt6Multimedia || die "Missing Qt Quick or Multimedia headers."
+        mkdir -p "$base"/{tmp,data} "$runtime"
+        DEPTH_BUILD="$runtime" bash build.sh
+        if [[ ! -x "$runtime/venv/bin/python" ]]; then
+            uv venv --python 3.12 "$runtime/venv"
+        fi
+        uv pip install --python "$runtime/venv/bin/python" 'numpy>=1.26,<3' 'opencv-python-headless>=4.10,<6'
+        "$runtime/venv/bin/python" -c 'import cv2, numpy; assert hasattr(cv2, "DISOpticalFlow_create")'
+        for file in worker.py drafts.py detail.py patches.py matte.py versions.py choose_media.py start; do
+            install -m644 "$file" "$runtime/.$file.new"
+            [[ "$file" != start ]] || chmod 755 "$runtime/.$file.new"
+            mv -T "$runtime/.$file.new" "$runtime/$file"
+        done
+        echo 'Depth runtime ready. No SAM weights were downloaded.'
+        ;;
+    model)
+        [[ -x "$runtime/venv/bin/python" ]] || die "Run ./setup install first."
+        [[ ! -e "$sam" ]] || die "A model directory already exists. See ./setup remove-model."
+        case "${2:-}" in
+            cpu) backend=cpu; torch=2.9.1; vision=0.24.1 ;;
+            cuda) backend=cu130; torch=2.11.0; vision=0.26.0 ;;
+            *) die "Use ./setup model cpu or ./setup model cuda" ;;
+        esac
+        tmp="$(mktemp -d "$base/.sam-XXXXXX")"
+        trap 'rm -rf -- "$tmp"' EXIT
+        rev=2b90b9f5ceec907a1c18123530e92e794ad901a4
+        git init -q "$tmp/source"
+        git -C "$tmp/source" fetch --quiet --depth=1 https://github.com/facebookresearch/sam2.git "$rev"
+        git -C "$tmp/source" checkout --quiet --detach FETCH_HEAD
+        [[ $(git -C "$tmp/source" rev-parse HEAD) == "$rev" ]] || die "Unexpected SAM source revision."
+        mkdir "$tmp/model"
+        cp -a "$tmp/source/sam2" "$tmp/model/"
+        cp "$tmp/source/LICENSE" "$tmp/model/SAM2-LICENSE"
+        curl -fL --retry 3 https://dl.fbaipublicfiles.com/segment_anything_2/092824/sam2.1_hiera_small.pt -o "$tmp/model/small.pt"
+        (cd "$tmp/model" && echo '6d1aa6f30de5c92224f8172114de081d104bbd23dd9dc5c58996f0cad5dc4d38  small.pt' | sha256sum -c -)
+        uv pip install --python "$runtime/venv/bin/python" --target "$tmp/model/packages" \
+            --torch-backend "$backend" "torch==$torch" "torchvision==$vision" \
+            'numpy>=1.26,<3' 'hydra-core>=1.3.2,<1.4' 'iopath>=0.1.10' 'pillow>=9.4' 'tqdm>=4.66'
+        (cd "$tmp/model" && PYTHONPATH="$PWD/packages" "$runtime/venv/bin/python" - <<'PY'
+from sam2.build_sam import build_sam2
+from sam2.sam2_image_predictor import SAM2ImagePredictor
+from sam2.sam2_video_predictor import SAM2VideoPredictor
+build_sam2('configs/sam2.1/sam2.1_hiera_s.yaml', 'small.pt', device='cpu')
+PY
+        )
+        (( $(du -sb "$base" | cut -f1) < 11840000000 )) || die "Not enough space in the 12 GB editor budget."
+        echo "$backend" > "$tmp/model/ready"
+        mv -T "$tmp/model" "$sam"
+        echo 'SAM 2.1 Small installed. Reopen Depth to use it.'
+        ;;
+    remove-model)
+        [[ -f "$sam/ready" ]] && grep -qxE 'cpu|cu130' "$sam/ready" || die "No managed SAM installation found."
+        rm -rf -- "$sam"
+        echo 'Removed optional SAM packages and weights. Saved masks and drafts kept.'
+        ;;
+    test)
+        for test in tests/*.py; do "$runtime/venv/bin/python" "$test"; done
+        ;;
+    *) die 'Usage: ./setup install | model cpu | model cuda | remove-model | test' ;;
+esac

@@ -1,0 +1,396 @@
+--- a/modules/background/Wallpaper.qml
++++ b/modules/background/Wallpaper.qml
+@@ -18,7 +18,12 @@
+
+     required property ShellScreen screen
+     property bool completed
++    readonly property bool effectsPlaying: impl.playing && !impl.paused
+     readonly property bool ready: impl.ready
++    readonly property string sourcePath: impl.source
++    readonly property bool settled: impl.transitionProgress >= 1
++    readonly property string mode: WallpaperFill.modeFor(impl.source)
++    readonly property bool isMovie: WallpaperSelection.isVideo(impl.source)
+
+     Component.onCompleted: completed = true
+
+--- a/modules/background/DeskEditor.qml
++++ b/modules/background/DeskEditor.qml
+@@ -75,10 +75,12 @@
+     readonly property list<string> panelOrder: ["utilities", "taskbar", "dashboard", "sidebar"]
+     // Pages the drawer can show that are not one of the shell's panels: the desktop's own text and
+     // floor equalizer settings, which are single Nexus pages rather than panels
+-    readonly property list<string> extraPages: ["text", "floorEq"]
++    readonly property list<string> extraPages: ["text", "floorEq", "depth"]
+     // What the drawer is showing: the widget picker (owned by the widget layer, so its own buttons and
+     // the brush on a card open it too), one of the panels' settings, or nothing, which closes the drawer
+     property string panelPage
++    property bool depthComputing: false
++    readonly property var depthPage: page === "depth" ? depthLoader.item : null
+
+     readonly property string page: {
+         if (root.widgets && (root.widgets.addingWidget || root.widgets.stylingIndex >= 0))
+@@ -190,6 +192,8 @@
+
+     function sectionsFor(page: string): list<string> {
+         switch (page) {
++        case "depth":
++            return [];
+         case "dashboard":
+             return ["dashboard"];
+         case "taskbar":
+@@ -260,7 +264,8 @@
+             sections[name] = root.copyNode(GlobalConfig[name]);
+         root.pageSnapshot = {
+             sections: sections,
+-            wallpaper: root.panels[root.page] ? "" : Wallpapers.currentCommitted
++            depthIds: DepthInstances.ids.slice(),
++            wallpaper: root.page === "depth" || root.panels[root.page] ? "" : Wallpapers.currentCommitted
+         };
+     }
+
+@@ -271,6 +276,7 @@
+         if (snap) {
+             for (const name in snap.sections)
+                 root.restoreNode(GlobalConfig[name], snap.sections[name]);
++            if (snap.sections.background) DepthInstances.sync(snap.depthIds);
+             if (snap.wallpaper && snap.wallpaper !== Wallpapers.currentCommitted)
+                 WallpaperSelection.setWallpaper(snap.wallpaper);
+         }
+@@ -347,7 +353,7 @@
+         const ax = root.insetLeft + root.margin + (onLeft ? drawerSpace : 0);
+         const ay = root.contentTop;
+         const aw = Math.max(1, w - root.insetLeft - root.insetRight - root.margin * 2 - drawerSpace);
+-        const ah = Math.max(1, h - ay - root.insetBottom - root.margin);
++        const ah = Math.max(1, h - ay - root.insetBottom - root.margin - (drawerSpace > 0 && root.depthPage?.trackVisible ? root.depthPage.bandHeight + 10 : 0));
+         const s = Math.min(aw / w, ah / h);
+         return {
+             s: s,
+@@ -647,7 +653,7 @@
+     Binding {
+         target: root.widgets
+         property: "editPaused"
+-        value: root.open && root.panels[root.page] !== undefined
++        value: root.open && (root.page === "depth" || root.panels[root.page] !== undefined)
+         when: root.widgets !== null
+     }
+
+@@ -659,7 +665,12 @@
+         sequence: "Escape"
+         context: Qt.WindowShortcut
+         enabled: root.open
+-        onActivated: root.cancelPage()
++        onActivated: {
++            if (root.depthPage?.focusField) root.depthPage.cancelField();
++            else if (root.depthPage?.picking) root.depthPage.picking = false;
++            else if (root.depthPage?.editingKey) root.depthPage.editingKey = "";
++            else root.cancelPage();
++        }
+     }
+
+     // The workspace never cleared (a rule, a window that followed): stand down rather than sit in a
+@@ -717,6 +728,7 @@
+                     }));
+             return JSON.stringify({
+                 layout: layout,
++                depthIds: DepthInstances.ids.slice(),
+                 wallpaper: Wallpapers.currentCommitted
+             });
+         }
+@@ -765,6 +777,7 @@
+                         node[key] = e[key];
+             });
+
++            DepthInstances.sync(state.depthIds);
+             if (state.wallpaper && state.wallpaper !== Wallpapers.currentCommitted)
+                 WallpaperSelection.setWallpaper(state.wallpaper);
+             settle.restart();
+@@ -801,6 +814,8 @@
+     // ── Toolbar ─────────────────────────────────────────────────────────────────────────────────
+     StyledRect {
+         id: toolbar
++        // Long localized labels should leave the outer buttons reachable.
++        scale: Math.min(1, Math.max(1, root.width - root.insetLeft - root.insetRight - 2*root.margin) / Math.max(1, implicitWidth))
+
+         // Comes down from above the screen with the card pulling back
+         x: (root.width - width) / 2 + root.notchOffset
+@@ -930,6 +945,16 @@
+             }
+
+             EditorButton {
++                property string pageKey: "depth"
++                icon: "layers"
++                text: "Глубина"
++                tone: "plain"
++                fillChecked: false
++                checked: root.page === "depth"
++                onActivated: root.showPage(root.page === "depth" ? "" : "depth")
++            }
++
++            EditorButton {
+                 property string pageKey: "text"
+
+                 icon: "subtitles"
+@@ -972,24 +997,24 @@
+             EditorButton {
+                 icon: "undo"
+                 tone: "plain"
+-                disabled: history.undoStack.length === 0
+-                onActivated: history.undo()
++                disabled: root.depthPage ? !root.depthPage.canUndo : history.undoStack.length === 0
++                onActivated: root.depthPage ? root.depthPage.revert(false) : history.undo()
+             }
+
+             EditorButton {
+                 icon: "redo"
+                 tone: "plain"
+-                disabled: history.redoStack.length === 0
+-                onActivated: history.redo()
++                disabled: root.depthPage ? !root.depthPage.canRedo : history.redoStack.length === 0
++                onActivated: root.depthPage ? root.depthPage.revert(true) : history.redo()
+             }
+
+             Separator {}
+
+             EditorButton {
+                 icon: "check"
+-                text: Tr.tr("Done")
++                text: root.depthPage ? "К столу" : Tr.tr("Done")
+                 tone: "primary"
+-                onActivated: root.close()
++                onActivated: root.depthPage ? root.showPage("") : root.close()
+             }
+         }
+     }
+@@ -1081,6 +1106,20 @@
+             visible: root.shownPage === "widgets"
+         }
+
++        Loader {
++            id: depthLoader
++            anchors.fill: parent
++            anchors.margins: Tokens.padding.large
++            visible: root.page === "depth"
++            active: root.open && (root.page === "depth" || root.depthComputing)
++            sourceComponent: DepthPage {
++                host: root
++                onTrackingChanged: root.depthComputing = tracking
++                Component.onDestruction: root.depthComputing = false
++                path: WallpaperSelection.displayFor(root.screen.name)
++            }
++        }
++
+         // The panel's settings, as Nexus has them
+         Loader {
+             anchors.fill: parent
+@@ -1100,7 +1139,7 @@
+         Loader {
+             anchors.fill: parent
+             anchors.margins: Tokens.padding.large
+-            active: root.extraPages.includes(root.shownPage) && root.drawerProgress > 0
++            active: root.shownPage !== "depth" && root.extraPages.includes(root.shownPage) && root.drawerProgress > 0
+             visible: active
+
+             sourceComponent: DeskSettingsPage {
+--- a/modules/background/Background.qml
++++ b/modules/background/Background.qml
+@@ -273,6 +273,14 @@
+                 maskSource: deskMask
+             }
+
++            DepthSurface {
++                id: depthSurfaceItem
++                anchors.fill: parent
++                wall: seekPreview.item ?? wallpaper.item
++                editor: deskEditor.depthPage
++                suppressed: win.intro < 1 || (widgetsLoader.rearranging && !(deskEditor.depthPage?.live ?? false))
++            }
++
+             Item {
+                 id: behindClock
+
+@@ -350,7 +358,19 @@
+                     }
+                 }
+
++                DepthPlayer { id: seekPreview; anchors.fill: parent; page: deskEditor.depthPage; original: wallpaper.item }
++                DepthLooks { anchors.fill: parent; depth: depthSurfaceItem }
++                DepthMedia {
++                    anchors.fill: parent
++                    depth: depthSurfaceItem
++                }
+                 Visualiser {
++                    id: liveSpectrum
++                layer.enabled: depthSurfaceItem.covers("visualiser") && visible
++                layer.effect: DepthEffect {
++                    target: liveSpectrum
++                    depth: depthSurfaceItem
++                }
+                     anchors.fill: parent
+                     screen: win.modelData
+                     wallpaper: wallpaper
+@@ -385,6 +405,11 @@
+             // shortcuts and the widget cards, so they still read over it
+             Loader {
+                 id: floorEqualizer
++                layer.enabled: depthSurfaceItem.covers("visualiser") && visible
++                layer.effect: DepthEffect {
++                    target: floorEqualizer
++                    depth: depthSurfaceItem
++                }
+
+                 // Only as tall as the strip itself: a full-screen loader would resize the item to the
+                 // whole screen and stretch the bars to the top edge
+@@ -411,6 +436,12 @@
+
+             // NOTE(fork): plugins that draw on the wallpaper, under the clock, the cards and every window
+             PluginSlot {
++                id: wallpaperPlugins
++                layer.enabled: depthSurfaceItem.covers("@plugins") && loadedCount > 0
++                layer.effect: DepthEffect {
++                    target: wallpaperPlugins
++                    depth: depthSurfaceItem
++                }
+                 anchors.fill: parent
+                 slot: "background"
+                 host: win.pluginHost
+@@ -418,6 +449,11 @@
+
+             Loader {
+                 id: clockLoader
++                layer.enabled: depthSurfaceItem.covers("clock") && visible
++                layer.effect: DepthEffect {
++                    target: clockLoader
++                    depth: depthSurfaceItem
++                }
+
+                 asynchronous: true
+                 opacity: win.introFront
+@@ -527,6 +563,11 @@
+             // Desktop app shortcuts
+             Loader {
+                 id: iconsLoader
++                layer.enabled: depthSurfaceItem.covers("@icons") && active && visible
++                layer.effect: DepthEffect {
++                    target: iconsLoader
++                    depth: depthSurfaceItem
++                }
+
+                 readonly property string pos: Config.background.desktopIcons.position
+                 readonly property real reveal: insets.revealFor(Config.background.desktopIcons.hideWithWindows)
+@@ -588,6 +629,7 @@
+                 Component.onCompleted: WidgetData.prime()
+
+                 sourceComponent: DesktopWidgets {
++                    depthSurface: depthSurfaceItem
+                     wallpaper: behindClock
+                     screenState: widgetsLoader.screenState
+                     deskClear: !insets.occupied
+@@ -602,6 +644,11 @@
+             // Synced lyrics on the wallpaper (DesktopLyrics.qml)
+             Loader {
+                 id: lyricsLoader
++                layer.enabled: depthSurfaceItem.covers("lyrics") && visible
++                layer.effect: DepthEffect {
++                    target: lyricsLoader
++                    depth: depthSurfaceItem
++                }
+
+                 readonly property real reveal: insets.revealFor(Config.background.desktopLyrics.hideWithWindows ?? true)
+                 readonly property string pos: Config.background.desktopLyrics.position ?? "bottom"
+@@ -659,6 +706,11 @@
+             // Where a plugin in the background slot can put what belongs on top of the widget cards
+             Item {
+                 id: aboveWidgetsLayer
++                layer.enabled: depthSurfaceItem.covers("@plugins") && children.length > 0
++                layer.effect: DepthEffect {
++                    target: aboveWidgetsLayer
++                    depth: depthSurfaceItem
++                }
+
+                 anchors.fill: parent
+             }
+@@ -667,6 +719,11 @@
+             // wallpaper's MouseArea that reports the drags, both filling the desk
+             PluginSlot {
+                 id: desktopSlot
++                layer.enabled: depthSurfaceItem.covers("@plugins") && loadedCount > 0
++                layer.effect: DepthEffect {
++                    target: desktopSlot
++                    depth: depthSurfaceItem
++                }
+
+                 anchors.fill: parent
+                 slot: "desktop"
+--- a/modules/background/DesktopWidgets.qml
++++ b/modules/background/DesktopWidgets.qml
+@@ -17,6 +17,7 @@
+     id: root
+
+     required property Item wallpaper
++    property var depthSurface
+     // The screen's own state, which carries whether the layout is being rearranged
+     property var screenState
+     // How far the bar band's centre sits from the screen's own, so anything that should line up with the notch
+--- a/modules/background/DesktopCard.qml
++++ b/modules/background/DesktopCard.qml
+@@ -15,6 +15,11 @@
+     // What the card blurs to see through itself. Null in the Add-widget previews, which are not drawn
+     // over the wallpaper and so turn `blur` off as well (see WidgetCard.qml)
+     property Item wallpaper: null
++    property var depthMask: null
++    property string depthKey: ""
++    property string depthInstance: ""
++    readonly property bool covered: depthMask?.covers(depthKey,depthInstance) ?? false
++    readonly property bool cardShadow: (root.plateVisible || root.clear) && PowerSaving.shadows
+     property string title
+     property string icon
+
+@@ -101,9 +106,15 @@
+
+     // A clear card keeps the shadow too, but tight under the content itself: with no plate it is
+     // what keeps the text off a busy wallpaper
+-    layer.enabled: (root.plateVisible || root.clear) && PowerSaving.shadows
++    layer.enabled: root.cardShadow || root.covered
+     layer.effect: MultiEffect {
+-        shadowEnabled: true
++        layer.enabled: root.covered
++        layer.effect: DepthEffect {
++            target: root
++            depth: root.depthMask
++            instanceKey: root.depthInstance
++        }
++        shadowEnabled: root.cardShadow
+         shadowColor: "black"
+         // A light card wants a lighter, softer shadow: the dark one it shares with dark mode made light
+         // cards look smudged at the edges rather than lifted
+--- a/modules/background/WidgetCard.qml
++++ b/modules/background/WidgetCard.qml
+@@ -24,6 +24,9 @@
+     // The DesktopWidgets instance this card is placed on, or null while being previewed. Everything
+     // grid-shaped is read through it, so a preview simply has none of it
+     property var gridHost: null
++    depthMask: gridHost?.depthSurface ?? null
++    depthKey: widgetId
++    depthInstance: gridHost ? DepthInstances.key(entryIndex) : ""
+
+     // Filled in from the model by the Repeater on the desktop; a preview sets them itself
+     required property string widgetId
+--- a/daemons/WallpaperRotator.qml
++++ b/daemons/WallpaperRotator.qml
+@@ -19,6 +19,8 @@
+     property bool captureHold
+
+     function rotate(): void {
++        if (Quickshell.screens.some(s => ShellState.forScreen(s)?.deskEdit ?? false))
++            return;
+         // The wallpaper is hidden, so a switch would recolour the shell with nothing to show for it
+         if (!GlobalConfig.background.wallpaperEnabled || root.captureHold)
+             return;
+@@ -68,6 +70,7 @@
+         id: captureState
+
+         path: `${Paths.state}/captureguard.json`
++        blockLoading: true
+         watchChanges: true
+         printErrors: false
+         onFileChanged: reload()

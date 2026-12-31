@@ -1,0 +1,15 @@
+#!/usr/bin/env bash
+set -euo pipefail
+cd "$(dirname "$0")"
+base="$(dirname "$PWD")"
+export PYTHONNOUSERSITE=1 PYTHONDONTWRITEBYTECODE=1 OMP_NUM_THREADS=5 OPENBLAS_NUM_THREADS=1
+unset PYTHONPATH PYTHONHOME
+if [[ -f "$base/sam/ready" && -f "$base/sam/small.pt" ]]; then
+    export PYTHONPATH="$base/sam:$base/sam/packages"
+    export CUDA_CACHE_PATH="$base/cuda-cache" CUDA_CACHE_MAXSIZE=536870912
+    export TRITON_CACHE_DIR="$base/tmp/triton" TORCHINDUCTOR_CACHE_DIR="$base/tmp/inductor"
+    if [[ -c /dev/nvidiactl && $(cat "$base/sam/ready") == cu130 ]]; then
+        export DEPTH_CUDA_READY=1
+    fi
+fi
+exec "$PWD/venv/bin/python" -u worker.py "$@"

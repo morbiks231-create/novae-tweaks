@@ -10,6 +10,7 @@ import tempfile
 parser = argparse.ArgumentParser()
 parser.add_argument('destination', nargs='?', type=Path, help='new overlay directory (default ~/.config/quickshell/caelestia)')
 parser.add_argument('--only', nargs='+', choices=['bar','tray','toast','launcher','visualiser'], help='install selected groups only')
+parser.add_argument('--depth', action='store_true', help='include the optional video wallpaper depth editor')
 parser.add_argument('--check', action='store_true', help='build in a temporary directory and discard it')
 args = parser.parse_args()
 if os.geteuid() == 0:
@@ -22,7 +23,17 @@ if not (base/'shell.qml').is_file():
 groups = {'HBar.qml':'bar', 'Content.qml':'tray', 'ToastItem.qml':'toast', 'AppList.qml':'launcher'}
 files = {'shell.qml'}
 chunks = []
-for part in re.split(r'(?m)(?=^--- )', patch.read_text()):
+patch_text = patch.read_text()
+if args.depth:
+    if args.only:
+        parser.error('Use --depth with the full panel overlay, without --only.')
+    if not (base/'services/WallpaperFill.qml').is_file():
+        parser.error('Depth requires the wallpaper support in INSTALL.md.')
+    if not args.check and not (Path.home()/'.local/share/novae-depth/runtime/start').is_file():
+        parser.error('Run ./optional/depth/setup install first.')
+    from optional.depth.overlay import depth_patch
+    patch_text = patch_text.rstrip('\n') + '\n' + depth_patch()
+for part in re.split(r'(?m)(?=^--- )', patch_text):
     if not part:
         continue
     name = part.splitlines()[1].removeprefix('+++ b/')

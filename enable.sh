@@ -28,7 +28,15 @@ if cmp -s "$HOME/$unit" <(sed '/^Environment=QS_DISABLE_CRASH_HANDLER=1$/d' "hom
     install -m644 "home/$unit" "$HOME/$unit"
 fi
 cp panel.py repair.py "$root/"
-cp patches/panel.patch "$root/patches/"
+# Keep the optional editor in the same patch that repair.py verifies.
+overlay="$HOME/.config/quickshell/caelestia"
+if [[ -f "$overlay/modules/background/DepthPage.qml" && -x "$HOME/.local/share/novae-depth/runtime/start" ]]; then
+    python3 panel.py --depth --check
+    { cat patches/panel.patch; printf '\n'; python3 optional/depth/overlay.py; } > "$tmp/panel.patch"
+    cp "$tmp/panel.patch" "$root/patches/"
+else
+    cp patches/panel.patch "$root/patches/"
+fi
 install -Dm755 home/.local/bin/novae-melt-{start,build} -t "$HOME/.local/bin"
 # Preserve this machine's settings outside the repository, with private permissions.
 chmod 700 "$root/saved"

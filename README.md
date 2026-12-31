@@ -2,8 +2,27 @@
 
 A few changes I use with [Novae](https://github.com/novae-dots/shell) on Hyprland. Start with an existing Novae installation.
 
+## Depth editor for video wallpapers
+
+**Works with moving video wallpapers.** Pick a subject on one frame and track it through the clip. As the video plays, the subject passes in front of your clock, visualiser or any widget you choose. Still images work too.
+
+![A frame from a video wallpaper with the foreground in front of the desktop clock](media/depth/video-wallpaper.jpg)
+
+[Install the editor](optional/depth/README.md#install-the-editor) · [First video mask](optional/depth/README.md#first-video-mask) · [Optional SAM 2.1 download](optional/depth/README.md#optional-sam-21-small)
+
+**No model download by default.** The smart brush, lasso, optical flow, layers and effects work without PyTorch. The desktop reuses saved masks during playback.
+
+| Select and track a moving subject | Animate a layer on the timeline |
+| :--- | :--- |
+| [![Smart brush, frame controls and local mask edits](media/depth/mask.jpg)](media/depth/mask.jpg) | [![Separate parameter tracks and a Bézier curve in the video editor](media/depth/curves.jpg)](media/depth/curves.jpg) |
+
+In simple mode, stack outlines, glow, shadows and colour effects. In advanced mode, keyframe position, size, rotation, opacity and effects. [See the layer and effects controls](optional/depth/README.md#layers-and-effects).
+
+## Installation options
+
 | I want to… | Start here |
 | --- | --- |
+| Put widgets behind moving subjects in my video wallpapers | [Depth editor](optional/depth/README.md) · optional add-on for the wallpaper-enabled shell |
 | Fix launcher search, the bar, tray or keyboard notification, or tune the music widget | [Panel only](#panel-only) · no sudo or compilation |
 | Add the melting close effect, wallpaper controls, gestures and mixed-refresh support | [Full install](INSTALL.md) · builds and replaces the system shell |
 | Keep the desktop dark while accents follow the wallpaper | [Dark mode with wallpaper accents](#dark-mode-with-wallpaper-accents) · works with stock Novae |

@@ -31,6 +31,8 @@ python3 panel.py stage/profile/.config/quickshell/caelestia
 python3 profile.py plan
 ```
 
+**Optional video wallpaper editor.** To include it, replace the `python3 panel.py` command above with the [Depth installation steps](optional/depth/README.md#install-the-editor) using the staging destination. Run `python3 profile.py plan` afterwards. The default install skips the editor and SAM.
+
 The plan lists user files to create, replace or merge. The installer merges the three upstream Lua files with local changes and stops on conflicts. It replaces the user Quickshell overlay, the plugin directory, helper and launch scripts. Review existing edits before continuing.
 
 ### Personal profile
